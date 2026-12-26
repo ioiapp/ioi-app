@@ -122,7 +122,8 @@ public struct Engine {
             if !pressMatched { effects.append(.pressEnded) }
         }
         let count = saved.matches.count, life = tuning.matchLife
-        saved.matches.removeAll { now.timeIntervalSince($0.at) >= life }
+        // abs: one dated a day ahead was made with the clock set wrong, and would otherwise be kept until then.
+        saved.matches.removeAll { abs(now.timeIntervalSince($0.at)) >= life }
         if saved.matches.count != count { dirty = true }
     }
 

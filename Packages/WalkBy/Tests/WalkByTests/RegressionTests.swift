@@ -79,6 +79,19 @@ func switchingPracticeDuringAPressMakesItReachNobodyReal(startsOn: Bool) throws 
     #expect(sim.shown(0).count == 2 && sim.shown(1).count == 2)
 }
 
+@Test func aMatchMadeWithTheClockDaysAheadIsNotKeptUntilThen() throws {
+    let sim = try Sim()
+    sim.now += 3 * 86400
+    for phone in [0, 1] { sim.send(phone, .setOn(true)) }
+    sim.connect(0, 1)
+    sim.press(0, 1)
+    sim.run(5)
+    var phone = sim.engines[0]
+    #expect(phone.matches.count == 1)
+    _ = phone.handle(.tick, at: t0)  // clock put right
+    #expect(phone.matches.isEmpty)
+}
+
 @Test func aSmallClockCorrectionDoesNotEndAPress() throws {
     var phone = try engine(0)
     _ = phone.handle(.press, at: t0 + 10)
