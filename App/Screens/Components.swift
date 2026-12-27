@@ -47,6 +47,8 @@ struct Heading: View {
 
     var body: some View {
         Text(text).font(font)
+            // Without it a tall page cuts a long question off with "…" instead of wrapping it.
+            .fixedSize(horizontal: false, vertical: true)
             // Only the 44 pt headings get too big to read at the largest sizes.
             .dynamicTypeSize(...(font == .head ? DynamicTypeSize.accessibility2 : .accessibility5))
             .accessibilityAddTraits(.isHeader)
