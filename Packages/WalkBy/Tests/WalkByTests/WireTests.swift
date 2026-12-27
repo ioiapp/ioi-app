@@ -203,6 +203,17 @@ func theLinkWhoseCentralHasTheLowerTagStays(tagByte: UInt8, keepsOurs: Bool) thr
     #expect(peer.isClosed)
 }
 
+@Test func signalReadingsFromBeforeASilenceDoNotCount() throws {
+    var peer = try RawPeer(engineIsCentral: true)
+    try peer.hello()
+    try peer.check(yes: false)
+    for _ in 0..<2 { peer.feed(.rssi(peer.link, -50)) }
+    peer.now += 10
+    let before = peer.effects.packets.count
+    peer.feed(.rssi(peer.link, -100))  // now far away
+    #expect(peer.effects.packets.count == before)
+}
+
 @Test func nothingTheUserDoesStartsACheck() throws {
     var peer = try RawPeer(engineIsCentral: true)
     try peer.hello()

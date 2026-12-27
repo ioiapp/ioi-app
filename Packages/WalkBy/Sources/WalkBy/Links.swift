@@ -72,7 +72,9 @@ extension Engine {
     mutating func noteRSSI(_ dbm: Int, on id: LinkID, at now: Date) {
         // CoreBluetooth reports 127 when it has no reading.
         guard dbm < 0, let i = index(id) else { return }
-        links[i].rssi = Array((links[i].rssi + [dbm]).suffix(3))
+        // Readings from before a silence say nothing about how near the phone is now.
+        let fresh = now.timeIntervalSince(links[i].rssiAt) <= tuning.rssiLife ? links[i].rssi : []
+        links[i].rssi = Array((fresh + [dbm]).suffix(3))
         links[i].rssiAt = now
     }
 
