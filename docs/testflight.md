@@ -210,6 +210,7 @@ Open the red run, then the red job and its red step. If the build itself failed 
 | `SERVER_URL is not a real server's address` or `SERVER_KEY looks like a placeholder` | Copy both again from your Supabase project. |
 | `the legal pages still have placeholders` | Fill in the four lines at the top of `App/Screens/Legal.swift` and merge that into `main`. |
 | `demo data in a build with a server` | Something compiled the demo in anyway. Don't submit that build. It's a bug to fix. |
+| `server settings are not SERVER_URL and SERVER_KEY` | Take the address and key out of `project.yml` and use the two variables. |
 | `SERVER_KEY is not the publishable key` | Use the `sb_publishable_...` one. If you pasted a secret key, replace it in Supabase too. |
 | Both jobs are skipped | You ran it from a branch other than `main`. |
 | The upload job is skipped | **Dry run** was still ticked. |

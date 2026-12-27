@@ -62,6 +62,10 @@ archive() {
     -destination "generic/platform=iOS" -archivePath build/IOI.xcarchive "${settings[@]}"
   BUNDLE_ID=$bundle sign build/IOI.xcarchive
   BUNDLE_ID=$bundle check build/IOI.xcarchive
+  # The run's summary, which the upload is approved on, names the server from the variables.
+  local plist=build/IOI.xcarchive/Products/Applications/IOIApp.app/Info.plist
+  [ "$(value "$plist" ServerURL)" = "${SERVER_URL:-}" ] && [ "$(value "$plist" ServerKey)" = "${SERVER_KEY:-}" ] ||
+    die "the built app's server settings are not SERVER_URL and SERVER_KEY (is one written in project.yml?)"
 }
 
 value() { local out; out=$(plutil -extract "$2" raw -o - "$1" 2>/dev/null) && printf "%s" "$out" || true; } # plist, key path; plutil prints errors on stdout

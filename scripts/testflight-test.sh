@@ -120,7 +120,22 @@ done
 # The archive is signed ad-hoc so the upload can keep the entitlements. The age range one only once it is on.
 entitled() { codesign -d --entitlements - --xml "$1" 2>/dev/null; }
 [[ $(entitled "$app") != *declared-age-range* ]] || { echo "age range signed while switched off"; exit 1; }
-printf '#!/usr/bin/env bash\nmkdir -p build && cp -R "$RUNNER_TEMP/good.xcarchive" build/IOI.xcarchive\n' > "$tmp/bin/xcodebuild"
+cat > "$tmp/bin/xcodebuild" <<'FAKE'
+#!/usr/bin/env bash
+mkdir -p build && cp -R "$RUNNER_TEMP/${FAKE_ARCHIVE:-good}.xcarchive" build/IOI.xcarchive
+FAKE
+archive() (
+  cd "$(mktemp -d "$tmp/run.XXXXXX")" || exit 1
+  PATH="$tmp/bin:$PATH" DRY_RUN=true BUNDLE_ID=a.b.c BUILD_NUMBER=7.1 bash "$script" archive
+)
+refuses "server settings" 'FAKE_ARCHIVE=good SERVER_URL=$url SERVER_KEY=$key archive'
+served "$url"
+refuses "server settings" 'FAKE_ARCHIVE=served SERVER_URL=https://otherproject.supabase.co SERVER_KEY=$key archive'
+refuses "server settings" 'FAKE_ARCHIVE=served SERVER_URL=$url SERVER_KEY=${key}other archive'
+if grep -qF "$key" "$tmp/out"; then echo "server key in the error"; exit 1; fi
+refuses "server settings" 'FAKE_ARCHIVE=served archive'
+FAKE_ARCHIVE=served SERVER_URL=$url SERVER_KEY=$key archive > "$tmp/out" 2>&1 ||
+  { cat "$tmp/out"; echo "a matching server failed"; exit 1; }
 mkdir Generated
 printf '%s' '{"com.apple.developer.declared-age-range":true}' | plutil -convert xml1 -o Generated/App.entitlements - # codesign only reads XML
 refuses "not signed with the Declared Age Range" 'BUNDLE_ID=a.b.c bash "$script" check "$tmp/good.xcarchive"'
