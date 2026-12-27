@@ -589,6 +589,17 @@ final class AppTests: XCTestCase {
             shot("you-\(name)")
             tap("Close")
         }
+        // Last, so the pictures above keep all the friends.
+        tap("Friends")
+        tap("Report or block Jordan")
+        tap("Block Jordan")
+        gone(app.buttons["Report or block Jordan"].firstMatch)
+        XCTAssertFalse(app.buttons["Play Jordan's recap"].exists, "a blocked person's recap is gone")
+        tap("Report or block Riley")
+        tap("Remove friend")
+        gone(app.buttons["Report or block Riley"].firstMatch)
+        XCTAssertFalse(app.buttons["Play Riley's recap"].exists, "a removed friend's recap is gone")
+        tap("You")
         open("Delete account")
         see(app.buttons["Delete everything"])
         shot("delete-account")
