@@ -1072,7 +1072,8 @@ final class AppTests: XCTestCase {
             if issue.auditType == .contrast, let element = issue.element,
                element.frame.maxY > edge && !tabs.contains(element.label) { return true }
             guard issue.auditType == .dynamicType, let element = issue.element else { return false }
-            return element.frame.height >= 60
+            // Big figures and headings. A tall paragraph is not one of them.
+            return element.frame.height >= 60 && element.label.count <= 24
                 || Int(element.label) != nil || (tabs + ["Did you approach?"]).contains(element.label)
         }
     }
