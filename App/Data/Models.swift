@@ -150,6 +150,10 @@ struct AccountState: Codable {
     var dirty: Set<IOIID> = []
     var refused: Set<IOIID> = []
     var needsRestore = false
+    /// Posted here, and the server hasn't answered yet. Any other posted entry may have been taken back on another phone.
+    var posting: Set<IOIID>?
+    /// Days taken back here whose entries from other phones are still to be looked for.
+    var unposting: Set<Int>?
     var profile: Profile?
     /// The server has said, at least once, that this account is an adult's.
     var adult: Bool?
@@ -162,5 +166,5 @@ struct AccountState: Codable {
     var reported: [UserID]?
 
     /// Not `social`: it is saved on its own.
-    enum CodingKeys: String, CodingKey { case entries, dirty, refused, needsRestore, profile, adult, sentInvite, evening, reported }
+    enum CodingKeys: String, CodingKey { case entries, dirty, refused, needsRestore, posting, unposting, profile, adult, sentInvite, evening, reported }
 }

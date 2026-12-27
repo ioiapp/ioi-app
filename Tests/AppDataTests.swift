@@ -721,6 +721,76 @@ final class AppDataTests: XCTestCase {
         XCTAssertEqual(phone.backend.server[UserID(raw: "alice")]?[id]?.posted, false)
     }
 
+    /// A second iPhone signed in to the same account.
+    private func second(_ phone: Phone) async throws -> AppModel {
+        let device = StubDevice()
+        device.time = phone.device.time
+        device.ids = 500
+        let backend = phone.backend
+        let model = AppModel(backend: backend, disk: MemoryDisk(), coder: phone.coder, device: device)
+        await model.start()
+        await model.upload()
+        return model
+    }
+
+    func testStoppingSharingCoversWhatAnotherPhoneAdded() async throws {
+        let alice = UserID(raw: "alice")
+        let phone = Phone()
+        var model = await phone.launch()
+        try await phone.signIn(model)
+        let id = logged(model.log())
+        let day = model.today
+        await model.postDay(day)
+        let other = try await second(phone)
+        let theirs = logged(other.log(at: phone.device.time - 600))
+        await other.postDay(day)
+        XCTAssertEqual(phone.backend.server[alice]?[theirs]?.posted, true)
+        XCTAssertEqual(model.entries.map(\.id), [id])
+        // Known to be there only once the server can be asked, also after a relaunch.
+        phone.backend.failing = ["myEntries"]
+        var result = await model.unpostDay(day)
+        XCTAssertEqual(result, .waiting)
+        XCTAssertEqual(phone.backend.server[alice]?[id]?.posted, false)
+        phone.backend.failing = []
+        model = await phone.launch()
+        await model.upload()
+        XCTAssertEqual(phone.backend.server[alice]?.values.filter(\.posted).count, 0)
+        XCTAssertEqual(Set(model.entries.map(\.id)), [id, theirs])
+        await model.postDay(day)
+        XCTAssertEqual(phone.backend.server[alice]?.values.filter(\.posted).count, 2)
+        result = await model.unpostDay(day)
+        XCTAssertEqual(result, .done)
+        XCTAssertEqual(phone.backend.server[alice]?.values.filter(\.posted).count, 0)
+    }
+
+    func testAnAnswerOnAnotherPhoneDoesNotPostADayAgain() async throws {
+        let alice = UserID(raw: "alice")
+        let phone = Phone()
+        let model = await phone.launch()
+        try await phone.signIn(model)
+        let id = logged(model.log())
+        let day = model.today
+        await model.postDay(day)
+        let other = try await second(phone)
+        XCTAssertTrue(other.isPosted(day: day))
+        let result = await model.unpostDay(day)
+        XCTAssertEqual(result, .done)
+        // Not sent while it can't be told whether the post still stands.
+        phone.backend.failing = ["myEntries"]
+        other.answer(id, approached: .yes)
+        await other.upload()
+        XCTAssertEqual(phone.backend.server[alice]?[id]?.posted, false)
+        XCTAssertEqual(other.sync.waiting, [id])
+        phone.backend.failing = []
+        await other.upload()
+        XCTAssertEqual(phone.backend.server[alice]?[id]?.posted, false)
+        XCTAssertEqual(phone.backend.server[alice]?[id]?.approached, true)
+        XCTAssertFalse(other.isSharing(day: day))
+        // Asked for there, it is posted.
+        await other.postDay(day)
+        XCTAssertEqual(phone.backend.server[alice]?[id]?.posted, true)
+    }
+
     func testReportingARecapHidesEveryEntryAndCanBeRetried() async throws {
         let phone = Phone()
         let model = await phone.launch()

@@ -422,7 +422,9 @@ final class AppModel {
             for i in state.entries.indices where !state.entries[i].deleted && self.day(of: state.entries[i]) == day {
                 state.entries[i].posted = true
                 state.dirty.insert(state.entries[i].id)
+                state.posting = (state.posting ?? []).union([state.entries[i].id])
             }
+            state.unposting?.remove(day)
         }
         // Left marked, the next save would send it though the app said it wasn't posted.
         guard saved else {
@@ -446,13 +448,12 @@ final class AppModel {
     func unpostDay(_ day: Int) async -> UnpostResult {
         guard !hidden, load() else { return .unsaved }
         let user = me
-        let ids = Set(state.entries.filter { !$0.deleted && $0.posted && self.day(of: $0) == day }.map(\.id))
         let before = state
         let saved = change { state in
-            for i in state.entries.indices where ids.contains(state.entries[i].id) {
-                state.entries[i].posted = false
-                state.dirty.insert(state.entries[i].id)
+            for i in state.entries.indices where state.entries[i].posted && self.day(of: state.entries[i]) == day {
+                Self.unpost(i, in: &state)
             }
+            state.unposting = (state.unposting ?? []).union([day])
         }
         // Unsaved, a relaunch would bring the post back: leave it showing as posted, to try again.
         guard saved else {
@@ -460,8 +461,18 @@ final class AppModel {
             return .unsaved
         }
         await upload()
+        // Also when a send already under way was joined: it had looked before this was asked.
+        if me == user, state.unposting?.contains(day) == true { await upload() }
+        guard me == user, state.unposting?.contains(day) != true else { return .waiting }
         // One the server never took has nothing to hide.
-        return me == user && ids.subtracting(early).isDisjoint(with: state.dirty) ? .done : .waiting
+        let ids = Set(Self.entries(state.entries, on: day).filter { !$0.posted }.map(\.id))
+        return ids.subtracting(early).isDisjoint(with: state.dirty) ? .done : .waiting
+    }
+
+    private nonisolated static func unpost(_ i: Int, in state: inout AccountState) {
+        state.entries[i].posted = false
+        state.dirty.insert(state.entries[i].id)
+        state.posting?.remove(state.entries[i].id)
     }
 
     /// One entry, or deletion of one, sent by the watch. It is confirmed to the watch only once saved
@@ -1096,7 +1107,7 @@ final class AppModel {
         purge()
         // Without a profile the server would refuse every entry for good.
         guard let user = me, state.profile != nil, await backend.currentUser() == user else { return }
-        if state.needsRestore {
+        if state.needsRestore || state.unposting?.isEmpty == false {
             await restore(user)
             // The watch counts these toward the day's limit too.
             tellWatch()
@@ -1116,6 +1127,20 @@ final class AppModel {
             early.remove(entry.id)
             do {
                 if let shared = entry.shared {
+                    // Only this entry's answers changed here. Another phone may have taken the post back since.
+                    if shared.posted, state.posting?.contains(entry.id) != true {
+                        let mine = try await backend.myEntries(fromDay: day(of: entry))
+                        guard me == user else { return }
+                        if mine.first(where: { $0.id == entry.id })?.posted == false {
+                            guard change({ state in
+                                guard state.posting?.contains(entry.id) != true,
+                                      let i = state.entries.firstIndex(where: { $0.id == entry.id }) else { return }
+                                Self.unpost(i, in: &state)
+                            }) else { return }
+                            tried[entry.id] = nil
+                            continue
+                        }
+                    }
                     try await backend.upsert(shared)
                 } else {
                     try await backend.delete(entry.id)
@@ -1139,6 +1164,7 @@ final class AppModel {
             // Accepted or refused for good, so not held back: changed and changed back meanwhile, it goes again.
             tried[entry.id] = nil
             guard me == user, load() else { return }
+            if state.entries.first(where: { $0.id == entry.id })?.posted == entry.posted { state.posting?.remove(entry.id) }
             // Edited while it was being sent: it stays queued.
             guard state.entries.first(where: { $0.id == entry.id })?.shared == entry.shared else { continue }
             state.dirty.remove(entry.id)
@@ -1155,10 +1181,12 @@ final class AppModel {
         if !failed { lastSynced = device.now() }
     }
 
-    /// My own entries from the server, after signing in.
+    /// My own entries from the server, after signing in and when a day is taken back: another phone may have added some.
     private func restore(_ user: UserID) async {
         do {
-            let mine = try await backend.myEntries(fromDay: 0)
+            let all = state.needsRestore
+            let days = state.unposting ?? []
+            let mine = try await backend.myEntries(fromDay: all ? 0 : days.min() ?? 0)
             guard me == user else { return }
             // A damaged state file is restored from here: the photos and contacts it named are still on the phone.
             var photos: [String: (at: Int, name: String)] = [:]
@@ -1176,7 +1204,15 @@ final class AppModel {
                                                gotContact: shared.approached && contacts?.get(shared.id) != nil ? .yes : .unanswered,
                                                selfieFile: photo?.name, selfieAt: photo?.at, posted: shared.posted))
                 }
-                state.needsRestore = false
+                if all { state.needsRestore = false }
+                // Not one posted again meanwhile.
+                let back = days.intersection(state.unposting ?? [])
+                let shown = Set(mine.filter { $0.posted }.map(\.id))
+                for i in state.entries.indices where back.contains(self.day(of: state.entries[i]))
+                    && !state.entries[i].deleted && shown.contains(state.entries[i].id) {
+                    Self.unpost(i, in: &state)
+                }
+                state.unposting?.subtract(back)
             }
         } catch {
             offline = true
@@ -1315,6 +1351,7 @@ final class AppModel {
                         device.removeNotification(entry.id)
                     } else if !entry.deleted {
                         mine.dirty.insert(entry.id)
+                        if entry.posted { mine.posting = (mine.posting ?? []).union([entry.id]) }
                     }
                     mine.entries.append(entry)
                 }
