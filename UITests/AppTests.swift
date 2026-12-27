@@ -396,6 +396,13 @@ final class AppTests: XCTestCase {
         tap("Log an IOI")
         tap("Yes, I did")
         see(text("Did you get their contact?"))
+        // Skipped for now: Finish on Today comes back to the same question.
+        tap("Skip")
+        see(text("Selfie for the recap?"))
+        tap("Close")
+        see(containing("Contact not finished"))
+        tap("Finish entry from 21:14")
+        see(text("Did you get their contact?"))
         tap("No")
         see(text("Selfie for the recap?"))
         tap("Take selfie")
