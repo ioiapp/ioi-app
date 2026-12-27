@@ -165,6 +165,19 @@ func driftStaysQuiet(bpmPerMinute: Double) {
     #expect(trace.prompts.isEmpty)
 }
 
+@Test(arguments: [0.0, -1.0])
+func nonIncreasingReadingCannotCancelARise(minimumInterval: Double) {
+    var configuration = SpikeDetector.Configuration()
+    configuration.minimumSampleInterval = minimumInterval
+    var trace = Trace(detector: SpikeDetector(configuration: configuration))
+    trace.hold(65, for: 400)
+    trace.send(90, at: 400)
+    trace.send(65, at: 400 + minimumInterval)
+    trace.time = 405
+    trace.hold(90, for: 60)
+    #expect(trace.prompts == [460])
+}
+
 @Test func memoryStaysBounded() {
     var trace = Trace()
     trace.run(20_000, step: 0.25) { _ in 65 }

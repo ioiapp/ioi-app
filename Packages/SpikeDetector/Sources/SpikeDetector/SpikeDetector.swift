@@ -69,8 +69,9 @@ public struct SpikeDetector: Sendable, CustomStringConvertible, CustomDebugStrin
         guard now.isFinite, configuration.plausibleBPM.contains(sample.bpm) else { return nil }
 
         if let last = history.last?.timestamp {
-            guard now - last >= configuration.minimumSampleInterval else { return nil }
-            if now - last > configuration.maximumGap {
+            let interval = now - last
+            guard interval > 0, interval >= configuration.minimumSampleInterval else { return nil }
+            if interval > configuration.maximumGap {
                 history = []
                 startedAt = nil
                 stationarySince = nil
