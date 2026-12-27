@@ -78,15 +78,18 @@ extension Engine {
         links[i].rssiAt = now
     }
 
-    /// Time out stuck links, then start the rounds that are due.
-    mutating func pump(at now: Date) {
+    private mutating func dropStuck(at now: Date) {
         let stuck = links.filter { link in
             if link.channel == nil { return now.timeIntervalSince(link.opened) >= tuning.helloTimeout }
             guard let round = link.round else { return false }
             return now.timeIntervalSince(round.started) >= tuning.roundTimeout
         }
         for link in stuck { drop(link.id, retryAfter: tuning.reconnectDelay) }
+    }
 
+    /// Time out stuck links, then start the rounds that are due.
+    mutating func pump(at now: Date) {
+        dropStuck(at: now)
         for i in links.indices where links[i].id.isCentral && links[i].channel != nil {
             if let due = links[i].nextRound {
                 // A due time further off than any we set means the clock was moved back.
@@ -109,6 +112,8 @@ extension Engine {
     }
 
     mutating func receive(_ packet: Data, on id: LinkID, at now: Date) {
+        // A frame can arrive before the tick that would have timed its link out.
+        dropStuck(at: now)
         guard let i = index(id) else { return }
         do {
             guard let flag = packet.first, flag <= 1,

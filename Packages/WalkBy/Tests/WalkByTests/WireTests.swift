@@ -203,6 +203,26 @@ func theLinkWhoseCentralHasTheLowerTagStays(tagByte: UInt8, keepsOurs: Bool) thr
     #expect(peer.isClosed)
 }
 
+// No tick has run since the time limit passed: the app can be held up.
+@Test(arguments: [true, false])
+func aFrameAfterTheTimeLimitDoesNotCarryOnACheck(engineIsCentral: Bool) throws {
+    var peer = try RawPeer(engineIsCentral: engineIsCentral)
+    try peer.hello()
+    let start = Key().publicKey.rawRepresentation + Data(repeating: 1, count: 32)
+    if !engineIsCentral { try peer.say(2, start) }  // OFFER in time, so a check is under way
+    let before = peer.effects.packets.count
+    peer.now += 5
+    try peer.say(engineIsCentral ? 3 : 4, engineIsCentral ? start : Data(repeating: 1, count: 32))  // ANSWER or COMMIT
+    #expect(peer.isClosed && peer.effects.packets.count == before)
+}
+
+@Test func aGreetingAfterTheTimeLimitIsNotAnswered() throws {
+    var peer = try RawPeer(engineIsCentral: false)
+    peer.now += 5
+    peer.deliver(peer.helloFrame)
+    #expect(peer.isClosed && peer.effects.packets.isEmpty)
+}
+
 @Test func signalReadingsFromBeforeASilenceDoNotCount() throws {
     var peer = try RawPeer(engineIsCentral: true)
     try peer.hello()
