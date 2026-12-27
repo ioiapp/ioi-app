@@ -1241,6 +1241,25 @@ final class AppDataTests: XCTestCase {
         XCTAssertEqual(model.entries.first?.gotContact, .yes)
     }
 
+    func testARestoreWaitsWhileContactsCannotBeRead() async throws {
+        let phone = Phone()
+        var model = await phone.launch()
+        try await phone.signIn(model)
+        let id = logged(model.log())
+        model.answer(id, approached: .yes)
+        model.setContact(id, .number, "5550100200")
+        await model.upload()
+        phone.disk.files["accounts/alice/state"] = []
+        phone.disk.locked = ["accounts/alice/contacts"]
+        model = await phone.launch()
+        XCTAssertTrue(model.checkingEarlier)
+        phone.disk.locked = []
+        await model.upload()
+        XCTAssertFalse(model.checkingEarlier)
+        XCTAssertEqual(model.entries.first?.gotContact, .yes)
+        XCTAssertEqual(model.contact(id)?.value, "5550100200")
+    }
+
     func testContactsAreReadOnceAndForgotten() async throws {
         let phone = Phone()
         let model = await phone.launch()

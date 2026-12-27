@@ -1211,6 +1211,8 @@ final class AppModel {
                 photos[photo.entry] = (photo.at, photo.name)
             }
             let contacts = contactBook()
+            // Locked: "got contact" would be saved as unanswered for good. Tried again at the next upload.
+            if all && contacts == nil { return }
             change { state in
                 var known = Set(state.entries.map(\.id))
                 for shared in mine where Self.isSafe(shared.id) && known.insert(shared.id).inserted {
