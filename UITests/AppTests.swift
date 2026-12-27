@@ -69,10 +69,12 @@ final class AppTests: XCTestCase {
         button.tap()
     }
 
-    /// `isHittable` fails the test, rather than answer no, for a button with no place on the screen yet.
+    /// `isHittable` fails the test, rather than answer no, for a button with no place on the screen yet,
+    /// or one still sliding in from beside it.
     private func reachable(_ element: XCUIElement) -> Bool {
         let frame = element.frame
-        return frame.width > 0 && frame.height > 0 && frame.midX.isFinite && frame.midY.isFinite && element.isHittable
+        return frame.width > 0 && frame.height > 0
+            && app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) && element.isHittable
     }
 
     /// A list row, whose label runs on into its detail line.
@@ -149,7 +151,7 @@ final class AppTests: XCTestCase {
         see(list)
         // A long menu only builds the rows in view, and may open at either end.
         var swipe = 0
-        while swipe < 16 && !(item.exists && item.isHittable) {
+        while swipe < 16 && !(item.exists && reachable(item)) {
             if swipe < 8 { list.swipeUp(velocity: .slow) } else { list.swipeDown(velocity: .slow) }
             swipe += 1
         }
