@@ -35,7 +35,7 @@ final class WatchModel {
     private var dismissal: Task<Void, Never>?
     private var shownAt = ContinuousClock.now
     private var noticeShownAt = 0
-    /// When Undo or "Not now" last took its screen away.
+    /// When Undo, "Not now", OK or Close last took its screen away.
     private var answeredAt: ContinuousClock.Instant?
     /// A tap on the watch face, held until the link is up.
     private var faceTapWaiting = false
@@ -197,7 +197,7 @@ final class WatchModel {
         return result
     }
 
-    /// The Log button. Home puts it where Undo and "Not now" were, so a double tap on those must not log.
+    /// The Log button. Home puts it where Undo, "Not now", OK and Close were, so a double tap on those must not log.
     func tapLog() {
         if let answeredAt, WatchLog.isSecondTap(after: answeredAt.duration(to: .now)) { return }
         record()
@@ -233,7 +233,9 @@ final class WatchModel {
 
     /// OK and Close. They sit where Log was, so a double tap on Log must not take the message and Undo away.
     func close() {
-        if !isEndOfDoubleTap { home() }
+        if isEndOfDoubleTap { return }
+        answeredAt = .now
+        home()
     }
 
     private var isEndOfDoubleTap: Bool { WatchLog.isSecondTap(after: shownAt.duration(to: .now)) }
