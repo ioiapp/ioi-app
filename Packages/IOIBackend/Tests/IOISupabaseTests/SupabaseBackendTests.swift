@@ -59,7 +59,7 @@ private final class Recorder: @unchecked Sendable {
 
     private static func body(for request: URLRequest) -> String {
         switch request.url!.path {
-        case "/auth/v1/verify":
+        case "/auth/v1/verify", "/auth/v1/token":
             return """
             {"access_token":"token","token_type":"bearer","expires_in":3600,"expires_at":4000000000,
              "refresh_token":"refresh","user":{"id":"11111111-1111-4111-8111-111111111111",
@@ -81,6 +81,7 @@ private final class Flag: @unchecked Sendable {
     private var value = false
     var isSet: Bool { lock.withLock { value } }
     func set() { lock.withLock { value = true } }
+    func clear() { lock.withLock { value = false } }
 }
 
 private let other = UserID(raw: "22222222-2222-4222-8222-222222222222")
@@ -189,19 +190,17 @@ final class SupabaseBackendTests: XCTestCase {
     func testSigningOutOtherDevicesNeverClaimsWhatDidNotHappen() async throws {
         let recorder = Recorder()
         let (backend, _) = try await signedIn(recorder)
-        recorder.answer("/auth/v1/user", status: 403, body: #"{"code":"session_not_found","message":"gone"}"#)
+        recorder.answer("/auth/v1/token", status: 400, body: #"{"code":"refresh_token_not_found","message":"gone"}"#)
         let refused = await thrown { try await backend.signOutOthers() }
         XCTAssertEqual(refused as? BackendError, .signedOut)
         XCTAssertFalse(recorder.requests.contains { $0.url!.path == "/auth/v1/logout" })
 
-        recorder.answer("/auth/v1/user", status: 200, body: """
-            {"id":"11111111-1111-4111-8111-111111111111","aud":"authenticated",
-             "created_at":"2026-12-24T12:00:00Z","updated_at":"2026-12-24T12:00:00Z"}
-            """)
-        let (again, _) = try await signedIn(recorder)
+        let working = Recorder()
+        let (again, _) = try await signedIn(working)
         try await again.signOutOthers()
-        XCTAssertEqual(recorder.requests.last?.url?.path, "/auth/v1/logout")
-        XCTAssertEqual(recorder.requests.last?.url?.query, "scope=others")
+        // Renewed first: the server may already hold this token as expired.
+        XCTAssertEqual(working.requests.suffix(2).map { $0.url!.path }, ["/auth/v1/token", "/auth/v1/logout"])
+        XCTAssertEqual(working.requests.last?.url?.query, "scope=others")
         let user = await again.currentUser()
         XCTAssertNotNil(user, "this device stays signed in")
     }
@@ -379,7 +378,8 @@ final class SupabaseBackendTests: XCTestCase {
                                               verify.url = URL(string: "https://project.example.com/auth/v1/verify")
                                               return recorder.fetch(verify)
                                           }
-                                          if request.url!.path == "/rest/v1/iois" && !renewed.isSet {
+                                          let refused = ["/rest/v1/iois", "/functions/v1/delete-account"]
+                                          if refused.contains(request.url!.path) && !renewed.isSet {
                                               let response = HTTPURLResponse(url: request.url!, statusCode: 401,
                                                                              httpVersion: nil, headerFields: nil)!
                                               return (Data(#"{"code":"PGRST301","message":"JWT expired"}"#.utf8), response)
@@ -388,6 +388,9 @@ final class SupabaseBackendTests: XCTestCase {
                                       })
         _ = try await backend.verify(email: "ana@example.com", code: "123456")
         try await backend.upsert(queued)
+        XCTAssertTrue(renewed.isSet)
+        renewed.clear()
+        try await backend.deleteAccount()
         XCTAssertTrue(renewed.isSet)
     }
 

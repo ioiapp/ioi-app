@@ -59,7 +59,7 @@ public struct SupabaseBackend: Backend {
         db = PostgrestClient(url: url.appendingPathComponent("rest/v1"), headers: headers,
                              fetch: renewing, retryEnabled: false)
         functions = FunctionsClient(url: url.appendingPathComponent("functions/v1"), headers: headers,
-                                    fetch: signedIn)
+                                    fetch: renewing)
     }
 
     // MARK: Errors
@@ -173,8 +173,9 @@ public struct SupabaseBackend: Backend {
     public func signOutOthers() async throws {
         _ = try me()
         try await run {
-            // The library calls a refused token a success. This renews the token, or throws.
-            _ = try await auth.user()
+            // The library calls a refused logout a success, so renew first: it throws for an ended
+            // session, and a slow phone clock cannot pass an expired token off as that.
+            _ = try await auth.refreshSession()
             try await auth.signOut(scope: .others)
         }
     }
