@@ -195,7 +195,8 @@ final class AppTests: XCTestCase {
         shot("today")
 
         tap("Play your day")
-        see(starting("Recap:"))
+        // The film is made from what was just logged.
+        see(starting("Recap: 1 IOI, 1 approach, 4 points."))
         shot("recap-playing")
         skipFilm()
         see(app.buttons["Post to friends"])
@@ -442,6 +443,8 @@ final class AppTests: XCTestCase {
         tap("Skip")
         see(text("It's on your day"))
         tap("Done")
+        see(app.buttons.matching(identifier: "entry")
+            .matching(NSPredicate(format: "label CONTAINS 'added late'")).firstMatch)
 
         tap("Log an IOI")
         open("Undo")
