@@ -260,7 +260,7 @@ jobs:
         timeout-minutes: 25
         run: |
           xcrun simctl bootstatus "$SIM" -b
-          bash scripts/ci-xcodebuild.sh test -project IOI.xcodeproj -scheme IOIApp -configuration Development -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath build/development -only-testing:IOITests/WalkByJoinTests -only-testing:IOIUITests/AppTests/testWalkBy -only-testing:IOIUITests/AppTests/testATeenIsNeverOfferedWalkBy $TIMEOUTS -resultBundlePath results/walkby.xcresult
+          bash scripts/ci-xcodebuild.sh test -project IOI.xcodeproj -scheme IOIApp -configuration Development -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath build/development -only-testing:IOITests/WalkByJoinTests -only-testing:IOITests/MutualTests -only-testing:IOIUITests/AppTests/testWalkBy -only-testing:IOIUITests/AppTests/testMutual -only-testing:IOIUITests/AppTests/testATeenIsNeverOfferedWalkBy $TIMEOUTS -resultBundlePath results/walkby.xcresult
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
