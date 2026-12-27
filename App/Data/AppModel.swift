@@ -814,7 +814,10 @@ final class AppModel {
 
     /// A refusal as signed out means this iPhone's session was ended first: it is dropped here too.
     func signOutOthers() async throws {
+        let user = me
         do { try await backend.signOutOthers() } catch BackendError.signedOut {
+            // The answer is about the session that asked, not one started since.
+            guard me == user else { throw BackendError.signedOut }
             try? await backend.signOut()
             await reconcile()
             throw BackendError.signedOut
@@ -833,6 +836,8 @@ final class AppModel {
         try await backend.deleteAccount()
         // Remembered before erasing, so `load` finishes the job if the app is killed here.
         if index.unconfirmed == user { index.unconfirmed = nil }
+        // Signed out meanwhile, which erased it already: this must not erase whoever came next.
+        guard me == user else { return saveIndex() }
         index.deleted = true
         saveIndex()
         load()
@@ -991,26 +996,34 @@ final class AppModel {
     }
 
     func answerRequest(from user: UserID, accept: Bool) async throws {
+        let mine = me
         try await backend.answerRequest(from: user, accept: accept)
+        guard me == mine else { return }
         requests.removeAll { $0.id == user }
         socialVersion += 1
         await refreshSocial()
     }
 
     func removeFriend(_ user: UserID) async throws {
+        let mine = me
         try await backend.removeFriend(user)
+        guard me == mine else { return }
         hide(user)
         await refreshSocial()
     }
 
     func block(_ user: UserID) async throws {
+        let mine = me
         try await backend.block(user)
+        guard me == mine else { return }
         hide(user)
         await refreshSocial()
     }
 
     func unblock(_ user: UserID) async throws {
+        let mine = me
         try await backend.unblock(user)
+        guard me == mine else { return }
         blocked.removeAll { $0.id == user }
         socialVersion += 1
         await refreshSocial()
@@ -1019,15 +1032,19 @@ final class AppModel {
     /// Reports a recap's entries, or with none blocks and reports the person. Each is hidden once the
     /// server has it; after a failure, calling again with the same entries is safe.
     func report(_ user: UserID, entries: [IOIID], reason: ReportReason) async throws {
+        let mine = me
         if entries.isEmpty {
             // Blocked first: a refused report must not leave them connected.
             try await backend.block(user)
+            // The rest would be sent and saved as someone else's.
+            guard me == mine else { throw BackendError.signedOut }
             hide(user)
             noteReported(user)
             try await backend.report(user, entry: nil, reason: reason)
         }
         for entry in entries {
             try await backend.report(user, entry: entry, reason: reason)
+            guard me == mine else { throw BackendError.signedOut }
             changeSocial { $0.feed.removeAll { $0.owner == user && $0.entry.id == entry } }
             noteReported(user)
             socialVersion += 1

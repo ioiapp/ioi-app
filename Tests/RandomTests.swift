@@ -45,6 +45,69 @@ final class RandomTests: XCTestCase {
         }
     }
 
+    /// Alice signs out and carol in while the answer to alice's request is on its way.
+    func testAnAnswerForTheLastAccountChangesNothingInTheNext() async throws {
+        let calls: [(String, (AppModel, UserID) async throws -> Void)] = [
+            ("block", { try await $0.block($1) }),
+            ("remove", { try await $0.removeFriend($1) }),
+            ("block", { try await $0.report($1, entries: [], reason: .spam) }),
+            ("report", { try await $0.report($1, entries: [IOIID(raw: "f1"), IOIID(raw: "f2")], reason: .spam) }),
+            ("deleteAccount", { model, _ in try await model.deleteAccount() })
+        ]
+        for (name, call) in calls {
+            let world = World()
+            let life = Life(world)
+            let line = Line(world.session, life)
+            let model = AppModel(backend: line, disk: life, coder: testCoder(), device: life)
+            func person(_ name: String) async throws -> (FakeBackend, UserID) {
+                let backend = FakeBackend(server: world.server)
+                try await backend.sendCode(email: "\(name)@example.com", creating: true)
+                let id = try await backend.verify(email: "\(name)@example.com", code: FakeServer.code)
+                _ = try await backend.createProfile(name: name, birthDate: "2000-01-01", systemBand: nil)
+                return (backend, id)
+            }
+            func signIn(_ name: String) async throws {
+                try await model.sendCode(email: "\(name)@example.com", creating: true)
+                try await model.verify(email: "\(name)@example.com", code: FakeServer.code)
+                if model.account == .needsProfile {
+                    try await model.createProfile(name: name, birthDate: "2000-01-01", systemBand: nil)
+                }
+            }
+            let (ben, benID) = try await person("ben")
+            let (dan, _) = try await person("dan")
+            for id in ["f1", "f2"] {
+                world.clock.time += 60
+                try await ben.upsert(SharedIOI(id: IOIID(raw: id), occurredAt: world.clock.time, loggedAt: world.clock.time,
+                                               utcOffset: 0, approached: false, posted: true))
+            }
+            await model.start()
+            for name in ["carol", "alice"] {
+                try await signIn(name)
+                try await ben.redeemInvite(code: await line.createInvite())
+                try await model.answerRequest(from: benID, accept: true)
+                if name == "carol" {
+                    try await model.redeemInvite(code: await dan.createInvite())
+                    _ = model.log()
+                }
+                await model.upload()
+            }
+            var reports = 0
+            line.sent = { if $0.hasPrefix("report ") { reports += 1 } }
+            line.late = name
+            line.meanwhile = {
+                try? await model.signOut()
+                try? await signIn("carol")
+            }
+            try? await call(model, benID)
+            guard case .ready(let me) = model.account, me.name == "carol" else { XCTFail(name); continue }
+            XCTAssertEqual(model.entries.count, 1, name)
+            XCTAssertEqual(model.friends.map(\.id), [benID], name)
+            XCTAssertTrue(model.hasSentInvite, name)
+            XCTAssertNotNil(model.card(with: benID), name)
+            XCTAssertEqual(reports, name == "report" ? 1 : 0, name)
+        }
+    }
+
     func testRandomDays() async throws {
         for seed in 1...40 {
             print("RandomTests seed \(seed)")
@@ -281,6 +344,8 @@ private final class Line: Backend {
     /// Runs once, after the server has answered the call of this name and before the app hears.
     var late: String?
     weak var run: TroubleRun?
+    /// Runs then too, in a test without a run.
+    var meanwhile: (() async -> Void)?
     var calls = 0
     /// Everything sent, as text.
     var sent: (String) -> Void = { _ in }
@@ -303,6 +368,7 @@ private final class Line: Backend {
         if late == name {
             late = nil
             await run?.meanwhile()
+            await meanwhile?()
         }
         if life.dead || network == .answerLost { throw Gone() }
         return try answer.get()
