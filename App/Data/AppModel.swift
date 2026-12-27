@@ -468,12 +468,22 @@ final class AppModel {
     /// (or refused for good); until then the watch keeps it and sends it again.
     func receive(_ bytes: [UInt8]) {
         guard load(), let sent = coder.decode(Entry.self, from: bytes) else { return }
-        // A deletion drops older entries, except another account's that is still on this phone.
-        let owner = index.switches?.first { sent.loggedAt < $0.at }?.from
-        let kept = owner.map { !disk.list("accounts/\($0.raw)").isEmpty } ?? false
-        let wiped = !kept && index.wipedAt.map { sent.loggedAt < $0 } ?? false
-        if isSafe(sent.id) && !wiped {
-            guard store(sent) else { return }
+        var owner: UserID?
+        var wiped = false
+        if let stamp = sent.watchStamp {
+            if stamp != index.watchStamp {
+                // One this phone doesn't know was made by another iPhone, or before a damaged index: it names its account.
+                owner = index.switches?.first { $0.stamp == stamp }?.from ?? Self.account(inStamp: stamp)
+            }
+        } else {
+            // From an older watch app: only the clock can tell.
+            owner = index.switches?.first { sent.loggedAt < $0.at }?.from
+            // A deletion drops older entries, except another account's that is still on this phone.
+            let kept = owner.map { !disk.list("accounts/\($0.raw)").isEmpty } ?? false
+            wiped = !kept && index.wipedAt.map { sent.loggedAt < $0 } ?? false
+        }
+        if Self.isSafe(sent.id) && !wiped && owner != Self.nobody {
+            guard store(sent, in: owner.map { "accounts/\($0.raw)" } ?? folder) else { return }
         }
         let key = sent.deleted ? "\(sent.id.raw)!" : sent.id.raw
         // The context only keeps the latest, so recent keys are all sent every time. A dropped one is resent.
@@ -483,8 +493,7 @@ final class AppModel {
     }
 
     /// Into the account that was on this phone when it was logged, which needn't be the current one.
-    private func store(_ sent: Entry) -> Bool {
-        let home = index.switches?.first { sent.loggedAt < $0.at }.map { "accounts/\($0.from.raw)" } ?? folder
+    private func store(_ sent: Entry, in home: String) -> Bool {
         let current = home == folder
         var other = AccountState(needsRestore: true)
         if !current {
@@ -529,6 +538,19 @@ final class AppModel {
         kick()
         return saved
     }
+
+    /// "<account>.<random>", so another iPhone the watch moves to can file its entries. Only the random part
+    /// tells an account from itself after an erase, and it is all there is before anyone signs in.
+    private func newStamp() -> String { (index.last.map { "\($0.raw)." } ?? "") + device.makeID() }
+
+    private static func account(inStamp stamp: String) -> UserID? {
+        guard let dot = stamp.lastIndex(of: ".") else { return nil }
+        let id = IOIID(raw: String(stamp[..<dot]))
+        return isSafe(id) ? UserID(raw: id.raw) : nil
+    }
+
+    /// What the watch is to write on its entries. Not until it is saved: a kill would leave it unknown here.
+    var watchStamp: String? { indexUnsaved ? nil : index.watchStamp }
 
     /// Today's count and last log time, so the watch can apply the same limits.
     func tellWatch() {
@@ -831,17 +853,22 @@ final class AppModel {
         load()
     }
 
+    /// Stands for an erased account in `switches`.
+    private static let nobody = UserID(raw: "erased")
+
     /// Removes the account that is current on this phone.
     private func erase() {
         disk.remove(folder)
         disk.remove("local")
         let now = device.now()
         // Watch entries from the erased account's time go nowhere; other accounts' keep their way home.
-        let nobody = UserID(raw: "erased")
-        let switches = (index.switches ?? []).map { $0.from == index.last ? .init(at: $0.at, from: nobody) : $0 }
+        let switches = (index.switches ?? []).map {
+            $0.from == index.last ? .init(at: $0.at, from: Self.nobody, stamp: $0.stamp) : $0
+        }
         // The age holds are about the person holding this iPhone, so they outlast the account.
         index = PhoneIndex(underAge: index.underAge, ageHeld: index.ageHeld, systemMinor: index.systemMinor, wipedAt: now,
-                           switches: switches + [.init(at: now, from: nobody)], endSession: true, unconfirmed: index.unconfirmed)
+                           switches: switches + [.init(at: now, from: Self.nobody, stamp: index.watchStamp)],
+                           watchStamp: device.makeID(), endSession: true, unconfirmed: index.unconfirmed)
         device.showOnWidget(nil)
         // Also when this finishes a deletion at launch.
         device.removeAllNotifications()
@@ -1141,7 +1168,7 @@ final class AppModel {
             let contacts = contactBook()
             change { state in
                 var known = Set(state.entries.map(\.id))
-                for shared in mine where isSafe(shared.id) && known.insert(shared.id).inserted {
+                for shared in mine where Self.isSafe(shared.id) && known.insert(shared.id).inserted {
                     let photo = photos[shared.id.raw]
                     state.entries.append(Entry(id: shared.id, occurredAt: shared.occurredAt, loggedAt: shared.loggedAt,
                                                utcOffset: shared.utcOffset, source: .phone,
@@ -1187,10 +1214,13 @@ final class AppModel {
             // The session is the new account's.
             index.endSession = nil
         }
-        if let last = index.last, last != user {
-            index.switches = (index.switches ?? []) + [.init(at: device.now(), from: last)]
+        if index.last != user {
+            // What was logged before anyone signed in is theirs, by its stamp alone: no time is before 0.
+            index.switches = (index.switches ?? []) + [.init(at: index.last == nil ? 0 : device.now(), from: index.last ?? user,
+                                                             stamp: index.watchStamp)]
+            index.last = user
+            index.watchStamp = newStamp()
         }
-        index.last = user
         index.signedIn = true
         saveIndex()
         loadedFolder = nil
@@ -1237,6 +1267,10 @@ final class AppModel {
                 // No index and no data. A locked file throws instead, and an upgrade has an index.
                 if saved == nil && newInstallSignsOut && disk.list("accounts").isEmpty && disk.list("local").isEmpty {
                     index.endSession = true
+                    saveIndex()
+                }
+                if index.watchStamp == nil {
+                    index.watchStamp = newStamp()
                     saveIndex()
                 }
             }
@@ -1465,7 +1499,7 @@ final class AppModel {
     }
 
     /// Ids become file names.
-    private func isSafe(_ id: IOIID) -> Bool {
+    private static func isSafe(_ id: IOIID) -> Bool {
         !id.raw.isEmpty && id.raw.utf8.count <= 64 && id.raw.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
     }
 }

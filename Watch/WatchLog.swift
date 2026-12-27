@@ -11,6 +11,8 @@ struct PhoneStatus: Codable, Equatable, Sendable {
     var under14: Bool? = nil
     /// Someone is signed in on the iPhone. Nil from a phone that doesn't send it.
     var signedIn: Bool? = nil
+    /// Written on each entry, so the phone knows whose it is. Nil from a phone that doesn't send it.
+    var watchStamp: String? = nil
 }
 
 struct WatchState: Codable, Equatable, Sendable {
@@ -110,7 +112,13 @@ struct WatchLog {
     }
 
     private func entries(day: Int) -> [Entry] {
-        state.recent.filter { dayNumber(at: $0.occurredAt, utcOffset: $0.utcOffset) == day }
+        currentRecent.filter { dayNumber(at: $0.occurredAt, utcOffset: $0.utcOffset) == day }
+    }
+
+    /// Without those of whoever used the phone before.
+    private var currentRecent: [Entry] {
+        guard let stamp = state.phone?.watchStamp else { return state.recent }
+        return state.recent.filter { $0.watchStamp == nil || $0.watchStamp == stamp }
     }
 
     private func isPending(_ entry: Entry) -> Bool {
@@ -122,7 +130,8 @@ struct WatchLog {
         if let refusal { return .refused(refusal) }
         if isTooSoon(at: at, utcOffset: utcOffset) { return .alreadyLogged }
         if count(day: dayNumber(at: at, utcOffset: utcOffset)) >= dailyLimit { return .dayFull }
-        let entry = Entry(id: IOIID(raw: id), occurredAt: at, loggedAt: now, utcOffset: utcOffset, source: source)
+        let entry = Entry(id: IOIID(raw: id), occurredAt: at, loggedAt: now, utcOffset: utcOffset,
+                          source: source, watchStamp: state.phone?.watchStamp)
         var next = state
         next.recent.removeAll { now - $0.occurredAt > editWindow }
         next.recent.append(entry)
@@ -160,7 +169,11 @@ struct WatchLog {
     /// A saved key is the entry's id, with "!" added for an undo, so a confirmed original leaves its tombstone.
     mutating func receive(_ status: PhoneStatus? = nil, saved: [String] = []) {
         if var status {
-            status.signedIn = status.signedIn ?? state.phone?.signedIn
+            // Unsaid while the phone isn't sure whose it is.
+            if status.signedIn == nil {
+                status.signedIn = state.phone?.signedIn
+                status.watchStamp = status.watchStamp ?? state.phone?.watchStamp
+            }
             state.phone = status
         }
         state.pending.removeAll { saved.contains($0.deleted ? "\($0.id.raw)!" : $0.id.raw) }
@@ -169,10 +182,11 @@ struct WatchLog {
     }
 
     private func isTooSoon(at: Int, utcOffset: Int) -> Bool {
-        if canLog(at: at, utcOffset: utcOffset, existing: state.recent) == .tooSoon { return true }
+        let recent = currentRecent
+        if canLog(at: at, utcOffset: utcOffset, existing: recent) == .tooSoon { return true }
         guard let last = state.phone?.lastLoggedAt, abs(at - last) < 30 else { return false }
         // Unless the phone's latest is one that was just undone here.
-        return !state.recent.contains { $0.deleted && $0.occurredAt == last }
+        return !recent.contains { $0.deleted && $0.occurredAt == last }
     }
 
     private mutating func commit(_ next: WatchState) -> Bool {

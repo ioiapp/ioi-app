@@ -81,8 +81,11 @@ struct PhoneIndex: Codable {
     var wipedAt: Int?
     /// Watch entries that are saved or refused for good, newest last.
     var confirmed: [String]?
-    /// Each change from one account to another, oldest first.
+    /// Each change from one account to another, oldest first, and a first sign-in, `at` 0.
     var switches: [Switch]?
+    /// Names whose the watch's entries are now: it writes this on each, so a wrong clock can't move them.
+    /// Never uploaded.
+    var watchStamp: String?
     /// The Keychain session must be ended before anything uses it.
     var endSession: Bool?
     /// The account whose deletion was last asked for.
@@ -104,6 +107,8 @@ struct PhoneIndex: Codable {
     struct Switch: Codable {
         let at: Int
         let from: UserID
+        /// What the watch wrote on entries until then. Nil from before it did.
+        var stamp: String?
     }
 }
 

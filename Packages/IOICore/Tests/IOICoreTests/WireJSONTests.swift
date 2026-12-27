@@ -25,8 +25,14 @@ final class WireJSONTests: XCTestCase {
 
     func testEntrySurvivesReload() throws {
         let entry = Entry(id: IOIID(raw: "abc"), occurredAt: 1, loggedAt: 2, utcOffset: 3, source: .watch,
-                          approached: .yes)
+                          approached: .yes, watchStamp: "2026-12-27T10:00:00Z")
         let data = try JSONEncoder().encode([entry])
         XCTAssertEqual(try JSONDecoder().decode([Entry].self, from: data), [entry])
+    }
+
+    func testLegacyEntryWithoutWatchStamp() throws {
+        let old = Data(#"{"id":"abc","occurredAt":1,"loggedAt":2,"utcOffset":3,"source":"watch","approached":"yes","gotContact":"unanswered","posted":false,"deleted":false}"#.utf8)
+        let entry = try JSONDecoder().decode(Entry.self, from: old)
+        XCTAssertNil(entry.watchStamp)
     }
 }

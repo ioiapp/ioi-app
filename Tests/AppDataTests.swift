@@ -31,9 +31,9 @@ final class AppDataTests: XCTestCase {
             await model.upload()
         }
 
-        func watchEntry(_ id: String, at: Int, deleted: Bool = false) throws -> [UInt8] {
+        func watchEntry(_ id: String, at: Int, deleted: Bool = false, stamp: String? = nil) throws -> [UInt8] {
             try coder.encode(Entry(id: IOIID(raw: id), occurredAt: at, loggedAt: at, utcOffset: 0,
-                                   source: .watch, deleted: deleted))
+                                   source: .watch, deleted: deleted, watchStamp: stamp))
         }
     }
 
@@ -897,6 +897,132 @@ final class AppDataTests: XCTestCase {
         XCTAssertEqual(model.entries.map(\.id.raw), ["late"])
         XCTAssertEqual(phone.backend.server[UserID(raw: "alice")]?.count, 1)
         XCTAssertNil(phone.backend.server[UserID(raw: "carol")])
+    }
+
+    // Signed out and in again an hour ahead or behind, then the clock is put right.
+    func testAStampedWatchEntryIsFiledWhateverTheClockDid() async throws {
+        for wrong in [3600, -3600] {
+            let phone = Phone()
+            let model = await phone.launch()
+            try await phone.signIn(model)
+            let alices = try XCTUnwrap(model.watchStamp)
+            let late = try phone.watchEntry("late", at: phone.device.time, stamp: alices)
+            phone.device.time += 60 + wrong
+            try await model.signOut()
+            XCTAssertEqual(model.watchStamp, alices)
+            try await phone.signIn(model, "carol")
+            phone.device.time += 60 - wrong
+            let carols = try XCTUnwrap(model.watchStamp)
+            XCTAssertNotEqual(carols, alices)
+            model.receive(try phone.watchEntry("carols", at: phone.device.time, stamp: carols))
+            // The watch had not heard of the change yet.
+            model.receive(try phone.watchEntry("held", at: phone.device.time, stamp: alices))
+            model.receive(late)
+            await model.upload()
+            XCTAssertEqual(model.entries.map(\.id.raw), ["carols"])
+            XCTAssertEqual(phone.device.confirmed, ["carols", "held", "late"])
+            XCTAssertEqual(phone.backend.server[UserID(raw: "carol")]?.keys.map(\.raw), ["carols"])
+            try await model.signOut()
+            try await phone.signIn(model)
+            XCTAssertEqual(Set(model.entries.map(\.id.raw)), ["late", "held"])
+            XCTAssertFalse(phone.backend.sent.contains { $0.contains(alices) || $0.contains(carols) })
+        }
+    }
+
+    func testAClockPutRightAfterADeletionDropsNothingNew() async throws {
+        let phone = Phone()
+        var model = await phone.launch()
+        try await phone.signIn(model)
+        let alices = model.watchStamp
+        phone.device.time += 3600
+        try await model.deleteAccount()
+        phone.device.time -= 3500
+        model.receive(try phone.watchEntry("alices", at: phone.device.time, stamp: alices))
+        XCTAssertEqual(phone.device.confirmed, ["alices"])
+        XCTAssertTrue(model.entries.isEmpty)
+        model.receive(try phone.watchEntry("next", at: phone.device.time, stamp: model.watchStamp))
+        model = await phone.launch()
+        try await phone.signIn(model, "bob")
+        XCTAssertEqual(model.entries.map(\.id.raw), ["next"])
+    }
+
+    // A new iPhone takes over a watch that still holds two people's entries.
+    func testEntriesStampedByAnotherPhoneReachTheirAccountHere() async throws {
+        let old = Phone()
+        old.device.ids = 500
+        let first = await old.launch()
+        try await old.signIn(first)
+        let alices = first.watchStamp
+        try await first.signOut()
+        try await old.signIn(first, "bob")
+        let bobs = first.watchStamp
+
+        let phone = Phone()
+        let model = await phone.launch()
+        try await phone.signIn(model)
+        XCTAssertNotEqual(model.watchStamp, alices)
+        model.receive(try phone.watchEntry("a", at: phone.device.time, stamp: alices))
+        model.receive(try phone.watchEntry("b", at: phone.device.time, stamp: bobs))
+        await model.upload()
+        XCTAssertEqual(phone.device.confirmed, ["a", "b"])
+        XCTAssertEqual(model.entries.map(\.id.raw), ["a"])
+        XCTAssertNil(phone.backend.server[UserID(raw: "alice")]?[IOIID(raw: "b")])
+        try await model.signOut()
+        try await phone.signIn(model, "bob")
+        XCTAssertEqual(model.entries.map(\.id.raw), ["b"])
+        // What comes from outside never becomes a path.
+        model.receive(try phone.watchEntry("c", at: phone.device.time + 60, stamp: "../x.1"))
+        XCTAssertFalse(phone.disk.files.keys.contains { $0.contains("..") })
+    }
+
+    // The watch app was updated while it still held entries of the older version.
+    func testEntriesWithAndWithoutAStampArriveMixed() async throws {
+        let phone = Phone()
+        let model = await phone.launch()
+        try await phone.signIn(model)
+        let start = phone.device.time
+        let alices = model.watchStamp
+        phone.device.time += 300
+        try await model.signOut()
+        try await phone.signIn(model, "carol")
+        phone.device.time += 300
+        model.receive(try phone.watchEntry("new", at: start + 400, stamp: model.watchStamp))
+        model.receive(try phone.watchEntry("old1", at: start + 60))
+        model.receive(try phone.watchEntry("stamped", at: start + 180, stamp: alices))
+        model.receive(try phone.watchEntry("old2", at: start + 120))
+        model.receive(try phone.watchEntry("old3", at: start + 500))
+        model.receive(try phone.watchEntry("old1", at: start + 60, deleted: true))
+        XCTAssertEqual(Set(model.entries.map(\.id.raw)), ["new", "old3"])
+        XCTAssertEqual(phone.device.confirmed.count, 6)
+        try await model.signOut()
+        try await phone.signIn(model)
+        XCTAssertEqual(Set(model.entries.map(\.id.raw)), ["stamped", "old2"])
+    }
+
+    func testAStampThatIsNotSavedIsNotGivenToTheWatch() async throws {
+        let phone = Phone()
+        let model = await phone.launch()
+        let before = try XCTUnwrap(model.watchStamp)
+        phone.disk.full = true
+        try? await phone.signIn(model)
+        XCTAssertNil(model.watchStamp)
+        phone.disk.full = false
+        await model.refresh()
+        XCTAssertNotEqual(try XCTUnwrap(model.watchStamp), before)
+        // Logged before anyone signed in: theirs, whatever the watch still held.
+        model.receive(try phone.watchEntry("a", at: phone.device.time, stamp: before))
+        XCTAssertEqual(model.entries.map(\.id.raw), ["a"])
+    }
+
+    func testAnIndexFromBeforeStampsGetsOneAndKeepsIt() async throws {
+        let phone = Phone()
+        var model = await phone.launch()
+        try await phone.signIn(model)
+        phone.disk.files["index"] = try phone.coder.encode(PhoneIndex(last: UserID(raw: "alice"), signedIn: true))
+        model = await phone.launch()
+        let stamp = try XCTUnwrap(model.watchStamp)
+        model = await phone.launch()
+        XCTAssertEqual(model.watchStamp, stamp)
     }
 
     func testReinstallRestoresEntries() async throws {

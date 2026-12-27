@@ -104,6 +104,7 @@ final class PhoneDevice: NSObject, Device, WCSessionDelegate, UNUserNotification
         // So the watch can tell which of its marks are still there.
         if let times = MainActor.assumeIsolated({ model?.todayEntries.map(\.occurredAt) }) { context["times"] = times }
         context["under14"] = MainActor.assumeIsolated { model?.isUnderFourteen == true }
+        if let stamp = MainActor.assumeIsolated({ model?.watchStamp }) { context["watchStamp"] = stamp }
         // The watch logs only for someone. Unsaid while that isn't known: it keeps what it last heard.
         switch MainActor.assumeIsolated({ model?.account }) {
         case .ready: context["signedIn"] = true

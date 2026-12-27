@@ -14,11 +14,13 @@ public struct Entry: Codable, Equatable, Sendable {
     public var selfieFile: String?
     public var selfieAt: Int?
     public var posted, deleted: Bool
+    /// What the phone last gave the watch, to tell whose entry it is. Stays between the two.
+    public let watchStamp: String?
 
     public init(id: IOIID, occurredAt: Int, loggedAt: Int, utcOffset: Int, source: Source,
                 approached: Answer = .unanswered, gotContact: Answer = .unanswered,
                 selfieFile: String? = nil, selfieAt: Int? = nil,
-                posted: Bool = false, deleted: Bool = false) {
+                posted: Bool = false, deleted: Bool = false, watchStamp: String? = nil) {
         self.id = id
         self.occurredAt = occurredAt
         self.loggedAt = loggedAt
@@ -30,6 +32,7 @@ public struct Entry: Codable, Equatable, Sendable {
         self.selfieAt = selfieAt
         self.posted = posted
         self.deleted = deleted
+        self.watchStamp = watchStamp
     }
 
     /// The uploadable part, or nil once deleted.

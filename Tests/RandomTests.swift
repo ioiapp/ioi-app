@@ -398,8 +398,10 @@ private final class TroubleRun {
     private var fromWatch: [Entry] = []
     /// Not yet confirmed to the watch, so it will send them again.
     private var onWatch: Set<String> = []
-    /// When an account was last asked to be deleted: older watch entries may be dropped.
-    private var wipedAt = 0
+    /// On the watch when an account was asked to be deleted: they may be dropped.
+    private var wiped: Set<String> = []
+    /// The other runs are an older watch app, which sends no stamp.
+    private let stamped: Bool
 
     private let wild: Bool
     /// Clock, zone and files have their own numbers, so the plain runs play as before.
@@ -424,7 +426,8 @@ private final class TroubleRun {
         case 2:
             // Only what can be had again: friends' data, and a state file with nothing left to send.
             await heal()
-            guard let user = await world.session.currentUser(), model.sync.pending == 0, model.sync.refused.isEmpty,
+            // The choice of an evening note is lost with the file, and one set for another day stays.
+            guard let user = await world.session.currentUser(), !model.eveningNote, model.sync.pending == 0, model.sync.refused.isEmpty,
                   onWatch.isEmpty, !model.isAgeHeld else { return }
             let name = ["state", "social"][rare(2)]
             let path = "accounts/\(user.raw)/\(name)"
@@ -433,6 +436,8 @@ private final class TroubleRun {
             let photos = before.filter { model.selfiePath($0).map { world.memory.files[$0] != nil } ?? false }
             steps.append("  damaged \(name)")
             world.memory.files[path] = rare(2) == 0 ? [] : Array(bytes.prefix(1))
+            // All confirmed, so the watch sends none again; the lost file was what knew the deleted ones.
+            if name == "state" { fromWatch = [] }
             await launch()
             await model.upload()
             await model.upload()
@@ -451,6 +456,7 @@ private final class TroubleRun {
         state = seed
         other = seed &+ 99
         self.wild = wild
+        stamped = wild || seed % 2 == 0
         life = Life(world)
         line = Line(world.session, life)
         model = AppModel(backend: line, disk: life, coder: coder, device: life)
@@ -559,14 +565,13 @@ private final class TroubleRun {
             guard let entry else { return }
             steps.append("  selfie \(entry.id.raw)")
             model.setSelfie(entry.id, jpeg: Array("secret".utf8))
-        case 7...10 where wild:
-            // The watch dates an entry, and the phone tells by that date whose it is: a jumping clock
-            // leaves no way to know, so this run logs on the phone only.
-            record("log", model.log())
         case 7, 8:
+            // Without a stamp only the date says whose it is, and a jumping clock leaves no way to know.
+            let stamp = stamped ? model.watchStamp : nil
+            if wild && stamp == nil { return record("log", model.log()) }
             let id = "watch-\(world.clock.makeID())"
             let new = Entry(id: IOIID(raw: id), occurredAt: world.clock.time, loggedAt: world.clock.time,
-                            utcOffset: 0, source: .watch)
+                            utcOffset: 0, source: .watch, watchStamp: stamp)
             owner[id] = onPhone
             fromWatch.append(new)
             deliver(new)
@@ -603,7 +608,7 @@ private final class TroubleRun {
         // Unconfirmed, the watch still has the deletion to send, so nothing is promised yet.
         if confirmed && entry.deleted { deleting.insert(id) }
         // Confirmed, the watch drops its copy: the phone must have it, unless its account was deleted.
-        guard confirmed, !gone.contains(id), entry.loggedAt > wipedAt else { return }
+        guard confirmed, !gone.contains(id), !wiped.contains(id) else { return }
         let saved = world.memory.files.contains { path, bytes in
             path.hasSuffix("/state") && coder.decode(AccountState.self, from: bytes)?.entries.contains { $0.id == entry.id } == true
         }
@@ -770,7 +775,7 @@ private final class TroubleRun {
                 // Asked for: from here its entries may go, whether or not the answer arrives.
                 forget(name)
                 doomed.insert(name)
-                wipedAt = world.clock.time
+                wiped.formUnion(fromWatch.map(\.id.raw))
                 do {
                     try await model.deleteAccount()
                     if !life.dead {
@@ -821,7 +826,7 @@ private final class TroubleRun {
                 if !["next", "?"].contains(onPhone) { onPhone = "next" }
             }
             // The erasing itself can come later than the asking.
-            if !doomed.isEmpty { wipedAt = world.clock.time }
+            if !doomed.isEmpty { wiped.formUnion(fromWatch.map(\.id.raw)) }
             check()
         }
 
