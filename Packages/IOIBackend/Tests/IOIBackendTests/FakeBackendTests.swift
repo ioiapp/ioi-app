@@ -681,4 +681,17 @@ final class FakeBackendTests: XCTestCase {
         let blocked = try await a.blocked()
         XCTAssertEqual(blocked, [Profile(id: bID, name: "Someone")])
     }
+
+    /// A friend can stop being readable while still on the other one's screen.
+    func testBlockingAHiddenFriendKeepsTheName() async throws {
+        let world = World()
+        let (a, _) = try await world.user("Ana")
+        let (b, bID) = try await world.user("Ben")
+        try await befriend(a, b, bID)
+        let agrees = try await b.reportAgeBand(.teen)
+        XCTAssertFalse(agrees)
+        try await a.block(bID)
+        let blocked = try await a.blocked()
+        XCTAssertEqual(blocked, [Profile(id: bID, name: "Ben")])
+    }
 }

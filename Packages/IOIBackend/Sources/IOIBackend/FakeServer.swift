@@ -476,10 +476,11 @@ public actor FakeServer {
     func block(_ me: UserID, _ user: UserID) throws {
         try requireProfile(me)
         guard user != me, let person = people[user] else { throw BackendError.rejected }
-        // Only a name the blocker could already see is kept, as it is now.
+        // Only a name the blocker could already see, or still had on their list, is kept, as it is now.
         let asked = pending.contains(Link(from: user, to: me)) && sameBand(user, me)
         if blocks[Link(from: me, to: user)] == nil {
-            blocks[Link(from: me, to: user)] = canRead(me, user) || asked ? person.name : "Someone"
+            let known = canRead(me, user) || friendships[[me, user]] != nil || asked
+            blocks[Link(from: me, to: user)] = known ? person.name : "Someone"
         }
         unlink(me, user)
         pending.remove(Link(from: me, to: user))
