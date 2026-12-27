@@ -55,15 +55,24 @@ final class AppTests: XCTestCase {
         }
         see(button, file: file, line: line)
         // A second for a screen still arriving, or a button about to be enabled.
-        if !button.isHittable || !button.isEnabled { _ = button.waitForExistence(timeout: 1) }
+        let settled = Date.now + 1
+        while !(reachable(button) && button.isEnabled) && Date.now < settled {
+            RunLoop.current.run(until: .now + 0.1)
+        }
         // Large text and long lists push buttons below the fold.
         swipes = 0
-        while swipes < 30 && !button.isHittable {
+        while swipes < 30 && !reachable(button) {
             // A long list can leave it above the screen as well as below.
             if button.frame.midY < app.frame.midY { app.swipeDown() } else { app.swipeUp() }
             swipes += 1
         }
         button.tap()
+    }
+
+    /// `isHittable` fails the test, rather than answer no, for a button with no place on the screen yet.
+    private func reachable(_ element: XCUIElement) -> Bool {
+        let frame = element.frame
+        return frame.width > 0 && frame.height > 0 && frame.midX.isFinite && frame.midY.isFinite && element.isHittable
     }
 
     /// A list row, whose label runs on into its detail line.
