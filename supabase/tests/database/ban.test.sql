@@ -39,10 +39,18 @@ select is((select count(*)::int from iois where owner = pg_temp.u('8')), 0, 'ban
 select throws_ok($$ insert into reactions (owner, day, kind) select pg_temp.u('8'), day, 'fire' from iois limit 1 $$,
   '42501', null, 'banned: no reaction');
 select ok(not redeem_invite((select code from codes)), 'banned: no new connections');
+select throws_ok('select my_band()', 'P0001', 'banned', 'banned: not taken for an age that does not match');
 select pg_temp.login('8');
 select is((select count(*)::int from profiles), 1, 'friend: the banned one is gone');
 select is((select count(*)::int from iois where owner = pg_temp.u('7')), 0, 'friend: and their entries');
 select is((select count(*)::int from stats(0, 100000)), 1, 'friend: and their counts');
+
+-- their list may still show the banned one
+insert into blocks (blocked) values (pg_temp.u('7'));
+select is((select name from blocked_profiles()), 'Ana', 'friend: a block still keeps the name');
+delete from blocks where blocked = pg_temp.u('7');
+reset role;
+insert into public.friendships (user_low, user_high, band) values (pg_temp.u('7'), pg_temp.u('8'), '18+');
 
 reset role;
 update auth.users set banned_until = null where id = pg_temp.u('7');
