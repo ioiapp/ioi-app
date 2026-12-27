@@ -130,6 +130,7 @@ struct Checks {
 
         refusals()
         dayLine()
+        stamps()
         heart()
         print("\(total) checks, \(failures) failures")
     }
@@ -166,6 +167,31 @@ struct Checks {
         check(log.mustWaitForPhone, "a refusal waits until the link has been read")
         fake.isReady = true
         check(!log.mustWaitForPhone, "and stands once it has")
+    }
+
+    static func stamps() {
+        let t = 1_798_146_840
+        let day = dayNumber(at: t, utcOffset: 0)
+        var log = WatchLog(state: WatchState(), transport: Fake()) { _ in }
+        func phone(_ stamp: String?, signedIn: Bool? = true, times: [Int] = [], saved: [String] = []) {
+            log.receive(PhoneStatus(count: times.count, lastLoggedAt: times.max() ?? 0, day: day, times: times,
+                                    signedIn: signedIn, watchStamp: stamp), saved: saved)
+        }
+        func add(_ id: String, _ at: Int) -> LogResult { log.log(id: id, at: at, now: at, utcOffset: 0, source: .watch) }
+        phone(nil)
+        _ = add("old", t)
+        check(log.state.pending.last?.watchStamp == nil, "an older phone: no stamp")
+        phone("a.1")
+        check(log.count(day: day) == 1, "an entry from before stamps still counts")
+        _ = add("a", t + 60)
+        check(log.state.pending.map(\.watchStamp) == [nil, "a.1"] && log.count(day: day) == 2, "stamped, and both waiting")
+        phone(nil, signedIn: nil)
+        check(log.state.phone?.watchStamp == "a.1", "unsaid while the phone isn't sure: kept")
+        phone("b.2")
+        check(add("b", t + 70) != .alreadyLogged && log.state.pending.last?.watchStamp == "b.2", "the last person's entry blocks nothing")
+        check(log.undo(IOIID(raw: "a"), now: t + 65) && log.state.pending.last?.watchStamp == "a.1", "an undo keeps its stamp")
+        phone("b.2", saved: ["old", "a!", "b"])
+        check(log.state.pending.isEmpty, "all confirmed")
     }
 
     static func dayLine() {
