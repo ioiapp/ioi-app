@@ -31,6 +31,9 @@ final class AppModel {
     @ObservationIgnored private var answers: AwkwardnessBook?
     /// Tells screens that answers changed.
     private var awkwardnessSaves = 0
+    /// The same two for the Mutual marks.
+    @ObservationIgnored private var mutual: Set<IOIID>?
+    private var mutualSaves = 0
     private var uploading: Task<Void, Never>?
     /// Selfie files to remove once the entry that stopped naming them is saved.
     @ObservationIgnored private var unnamed: [String] = []
@@ -274,6 +277,7 @@ final class AppModel {
     func forgetContacts() {
         contacts = nil
         answers = nil
+        mutual = nil
     }
 
     /// Every contact of this account, in one write.
@@ -335,6 +339,20 @@ final class AppModel {
         return hidden ? nil : shownAnswers()?.averages(of: approached)
     }
 
+    // MARK: - Mutual. The ids of entries they marked, in a file of its own that stays on this phone.
+
+    func isMutual(_ id: IOIID) -> Bool {
+        _ = mutualSaves
+        guard isAdult else { return false }
+        if mutual == nil { mutual = mutualMarks() }
+        return mutual?.contains(id) == true
+    }
+
+    /// At any time, also after the 48 hours. False, with nothing changed, when it can't be saved.
+    func setMutual(_ id: IOIID, _ on: Bool) -> Bool {
+        isAdult && editable(id) != nil && saveMutual(id, on)
+    }
+
     /// `jpeg` must already be stripped of metadata. It is never uploaded.
     @discardableResult
     func setSelfie(_ id: IOIID, jpeg: [UInt8]) -> Bool {
@@ -388,6 +406,7 @@ final class AppModel {
         if !saveFailed {
             setContact(nil, for: id)
             setAwkwardness(nil, for: id)
+            saveMutual(id, false)
         }
         if openEntry == id { openEntry = nil }
         tellWatch()
@@ -502,6 +521,7 @@ final class AppModel {
             if saved {
                 setContact(nil, for: before.id)
                 setAwkwardness(nil, for: before.id)
+                saveMutual(before.id, false)
             }
         }
         // One that waited on the watch past its 48 hours has nothing left to finish.
@@ -1369,6 +1389,22 @@ final class AppModel {
         return true
     }
 
+    /// nil while the file can't be read (phone locked).
+    private func mutualMarks() -> Set<IOIID>? {
+        do { return try read(Set<IOIID>.self, "\(folder)/mutual") ?? [] } catch { return nil }
+    }
+
+    @discardableResult
+    private func saveMutual(_ id: IOIID, _ on: Bool) -> Bool {
+        guard var marks = mutualMarks() else { return false }
+        if marks.contains(id) == on { return true }
+        if on { marks.insert(id) } else { marks.remove(id) }
+        do { try disk.write("\(folder)/mutual", coder.encode(marks), .sealed) } catch { return false }
+        mutual = nil
+        mutualSaves += 1
+        return true
+    }
+
     @discardableResult
     private func setContact(_ contact: Contact?, for id: IOIID) -> Bool {
         guard var book = contactBook() else { return false }
@@ -1391,10 +1427,13 @@ final class AppModel {
         unnamed = []
     }
 
-    /// Contacts and answers of entries deleted, and contacts of those answered "no", while the file couldn't be written.
+    /// Contacts, answers and marks of entries deleted, and contacts of those answered "no", while the file couldn't be written.
     /// And selfies the app was killed before removing.
     private func purge() {
         purgeSelfies()
+        if let marks = mutualMarks(), !marks.isEmpty {
+            for entry in state.entries where entry.deleted && marks.contains(entry.id) { saveMutual(entry.id, false) }
+        }
         guard let contacts = contactBook(), let answers = awkwardnessBook() else { return }
         for entry in state.entries {
             if entry.deleted || entry.approached == .no || entry.gotContact == .no, contacts.get(entry.id) != nil {
