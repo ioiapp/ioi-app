@@ -140,7 +140,8 @@ struct DayMarkShape: View {
         ZStack {
             // A tinted widget flattens colours, so only an approach may be filled there.
             Circle().fill(approached ? Color.flare : rendering == .fullColor ? Color.base : .clear)
-            Circle().strokeBorder(approached && !late ? Color.flare : Color.ink,
+            // Dark dots on the filled mark: light ones are hard to see there.
+            Circle().strokeBorder(!approached || (late && rendering != .fullColor) ? Color.ink : late ? Color.base : Color.flare,
                                   style: StrokeStyle(lineWidth: 3, dash: late ? [2, 2] : []))
         }
         .frame(width: size, height: size)
