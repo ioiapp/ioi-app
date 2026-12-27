@@ -10,6 +10,8 @@ final class WalkByRadio: NSObject {
     var onEvent: (Engine.Event) -> Void = { _ in }
     private(set) var problem: String?
     var isRefused: Bool { CBManager.authorization == .denied }
+    /// False while iOS is still asking for permission or starting Bluetooth.
+    var isReady: Bool { central?.state == .poweredOn && manager?.state == .poweredOn }
 
     /// A connection this phone opened.
     private struct Outgoing {

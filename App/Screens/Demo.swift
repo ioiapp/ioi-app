@@ -24,6 +24,15 @@ let isDemoRun = demoState != nil
 private let demoFaults = Set((UserDefaults.standard.string(forKey: "demoFault") ?? "").split(separator: ",").map(String.init))
 #endif
 
+#if WALK_BY
+/// `-demoFault walkByPartner`: the practice person counts as a real one, to reach what a second iPhone would.
+#if DEBUG
+let demoPartner = demoFaults.contains("walkByPartner")
+#else
+let demoPartner = false
+#endif
+#endif
+
 #if DEBUG || DEMO
 /// The app's model on the demo backend. A normal launch starts signed out, on the real clock;
 /// `alex@example.com` signs in to a week of seeded data.

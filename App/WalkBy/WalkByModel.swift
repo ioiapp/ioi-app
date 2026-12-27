@@ -1,4 +1,5 @@
 #if WALK_BY
+import IOICore
 import IOIWire
 import Observation
 import UIKit
@@ -14,9 +15,14 @@ final class WalkByModel {
         /// Not for the practice person, or a match opened again from the list.
         var canLog = false
         var logged: LogResult?
+        /// What "Same on both" would mark. Nil for the practice person, or a match opened again from the list.
+        var entry: IOIID?
+        /// Their answer: the same on both iPhones, or don't mark it.
+        var same: Bool?
+        var markFailed = false
     }
 
-    static let ranOut = "Your press ran out. Act normal."
+    static let noMatch = "No match. Walk-by can miss people, so this doesn't tell you why."
 
     private(set) var engine: Engine
     var found: Found?
@@ -25,6 +31,10 @@ final class WalkByModel {
     /// Until the next press.
     private(set) var pressRanOut = false
     private(set) var notice: String?
+    /// They pressed before Bluetooth was ready, so the press hasn't started yet.
+    private(set) var pressWaiting = false
+    /// The entry walk-by was opened from.
+    let entry: IOIID?
     private var practice: Practice?
 
     @ObservationIgnored private let app: AppModel
@@ -39,7 +49,7 @@ final class WalkByModel {
 
     /// Nil unless the account is an adult's, or when the file can't be read now, so that nothing is
     /// written over it.
-    init?(app: AppModel) {
+    init?(app: AppModel, entry: IOIID? = nil) {
         guard app.isAdult, case .ready(let profile) = app.account else { return nil }
         // In the account's folder, so deleting the account erases it too.
         let path = "accounts/\(profile.id.raw)/walkby"
@@ -53,6 +63,7 @@ final class WalkByModel {
         }
         guard let loaded else { return nil }
         self.app = app
+        self.entry = entry
         self.path = path
         engine = loaded
         radio = isDemoRun ? nil : WalkByRadio(tuning: loaded.tuning)
@@ -116,7 +127,13 @@ final class WalkByModel {
         }
     }
 
-    /// Leaving the screen: the radios go off and a live press is dropped.
+    /// Switches on first if need be. The press waits for Bluetooth: started sooner, it would run down unheard.
+    func press() {
+        pressWaiting = true
+        if engine.isOn { follow() } else { send(.setOn(true)) }
+    }
+
+    /// Leaving the screen: the radios go off and a live or waiting press is dropped.
     func stop() {
         ticking?.cancel()
         send(.setOn(false))
@@ -125,7 +142,7 @@ final class WalkByModel {
     /// Both pressed.
     func matched(_ match: Match) {
         // The practice person isn't someone you noticed.
-        found = Found(match: match, canLog: !match.isPractice)
+        found = Found(match: match, canLog: !match.isPractice && entry == nil, entry: match.isPractice ? nil : entry)
         matchCount += 1
         pressRanOut = false
     }
@@ -133,7 +150,21 @@ final class WalkByModel {
     /// An ordinary IOI, with nothing about the other person in it.
     func log() {
         guard let shown = found, shown.canLog, shown.logged == nil else { return }
-        found?.logged = app.log()
+        let result = app.log()
+        found?.logged = result
+        if case .logged(let entry) = result { found?.entry = entry.id }
+    }
+
+    /// Only "Same on both" marks the entry, and only the one this match was made for.
+    func compared(same: Bool) {
+        guard let shown = found, let id = shown.entry, shown.same == nil else { return }
+        if same, !app.setMutual(id, true) {
+            found?.markFailed = true
+            return
+        }
+        found?.same = same
+        // The other answer is not read out beside them.
+        if same { announceResult("Marked as Mutual") }
     }
 
     private func beat() {
@@ -154,6 +185,20 @@ final class WalkByModel {
         if engine.pressUntil != nil || !engine.isOn { pressRanOut = false }
         // Expired.
         if let shown = found?.match, !engine.matches.contains(where: { $0.id == shown.id }) { found = nil }
+        startWaitingPress()
+    }
+
+    private func startWaitingPress() {
+        guard pressWaiting else { return }
+        if !engine.isOn || (bluetoothProblem != nil && !practiceOn) {
+            // The screen says why. It must not go off by itself once Bluetooth is back.
+            pressWaiting = false
+        } else if practiceOn || radio == nil || (radiosOn && radio?.isReady == true)
+                    // With none left the engine refuses it, and there is nothing to wait for.
+                    || engine.pressesLeft(at: Date()) == 0 {
+            pressWaiting = false
+            send(.press)
+        }
     }
 
     private func run(_ effect: Engine.Effect) {
@@ -163,11 +208,11 @@ final class WalkByModel {
         case let .close(link, retryAfter):
             radio?.close(link, retryAfter: retryAfter)
         case let .matched(match):
-            matched(match)
+            matched(demoPartner ? Match(id: match.id, at: match.at, isPractice: false) : match)
         case .pressEnded:
             pressRanOut = true
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-            UIAccessibility.post(notification: .announcement, argument: Self.ranOut)
+            UIAccessibility.post(notification: .announcement, argument: Self.noMatch)
         case let .refused(reason):
             notice = text(for: reason)
             noticeUntil = Date().addingTimeInterval(6)
@@ -188,7 +233,9 @@ final class WalkByModel {
         case .off: "Walk-by is off."
         case .alreadyPressed: "Already pressed."
         case let .limit(until):
-            "Three an hour. Next one in \(max(1, Int((until.timeIntervalSinceNow / 60).rounded(.up)))) min."
+            // From an entry the screen may be held up next to someone: not how often you pressed.
+            (entry == nil ? "Three an hour. " : "")
+                + "Next one in \(max(1, Int((until.timeIntervalSinceNow / 60).rounded(.up)))) min."
         }
     }
 }

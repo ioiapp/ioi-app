@@ -814,10 +814,44 @@ final class AppTests: XCTestCase {
         see(text("Nothing yet. What you log lands on this line."))
     }
 
+    // Here the practice person counts as a real one, which it never does otherwise.
+    func testMutual() {
+        launch("fresh", ["-demoFault", "walkByPartner"])
+        tap("Log an IOI")
+        tap("Was it mutual?")
+        tap("adult")
+        tap("Continue")
+        see(starting("Only if you both want to."))
+        see(starting("A press isn't aimed."))
+        XCTAssertFalse(app.buttons["Switch off"].exists, "opening it switches nothing on")
+        shot("mutual-ask")
+        tap("practice")
+        // Switches on and presses in one.
+        tap("I like them")
+        see(text("You both pressed"))
+        see(app.buttons["Don't mark it"])
+        shot("mutual-compare")
+        tap("Same on both")
+        see(text("Marked as Mutual, on this iPhone only."))
+        shot("mutual-marked")
+        tap("Not yet")
+        see(app.buttons["entry"].firstMatch)
+        see(containing("Mutual"))
+        shot("mutual-today")
+        tap(app.buttons["entry"].firstMatch)
+        see(starting("Mutual"))
+        shot("mutual-detail")
+        tap("Remove mutual")
+        gone(app.buttons["Remove mutual"])
+    }
+
     func testATeenIsNeverOfferedWalkBy() {
         launch("teen")
         see(text("Nothing yet. What you log lands on this line."))
         XCTAssertFalse(app.buttons["Open walk-by"].waitForExistence(timeout: 2))
+        tap("Log an IOI")
+        see(text("Did you approach?"))
+        XCTAssertFalse(app.buttons["Was it mutual?"].exists)
     }
     #endif
 

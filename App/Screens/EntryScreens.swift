@@ -15,7 +15,8 @@ enum Route: Identifiable {
     case detail(IOIID)
     case recap(Int)
     #if WALK_BY
-    case walkBy
+    /// The entry a match may be marked on, when it was opened from one.
+    case walkBy(IOIID?)
     #endif
 
     var id: String {
@@ -63,7 +64,7 @@ struct RouteScreen: View {
     @ViewBuilder private var screen: some View {
         switch route {
         case .log(.logged(let entry), nil):
-            LoggedScreen(id: entry.id, close: close) { route = .followUp(entry.id, $0) }
+            LoggedScreen(id: entry.id, close: close) { route = $0 }
         case .log(let result, let at):
             LogRefusedScreen(result: result, at: at, close: close) { show($0, at: at) }
         case .backdate:
@@ -75,8 +76,8 @@ struct RouteScreen: View {
         case .recap(let day):
             RecapCover(day: day, close: close)
         #if WALK_BY
-        case .walkBy:
-            WalkByScreen(close: close) { route = .followUp($0, $1) }
+        case .walkBy(let id):
+            WalkByScreen(entry: id, close: close) { route = .followUp($0, $1) }
         #endif
         }
     }
@@ -105,7 +106,7 @@ private struct LoggedScreen: View {
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     let id: IOIID
     let close: () -> Void
-    let follow: (Step?) -> Void
+    let go: (Route) -> Void
     @State private var undoLeft = 10
     /// The time settles and the new mark drops onto the line, with the haptic.
     @State private var landed = false
@@ -155,6 +156,11 @@ private struct LoggedScreen: View {
                 if model.sync.saveFailed {
                     Notice(title: "Couldn't save", detail: "Free some space on this iPhone, then open the app again.")
                 }
+                #if WALK_BY
+                if model.isAdult {
+                    Button("Was it mutual?") { go(.walkBy(id)) }.buttonStyle(.app(.secondary, compact: true))
+                }
+                #endif
                 if !tight {
                     // The entry's own day: at 04:00 today starts again without it.
                     let day = model.day(of: entry)
@@ -168,12 +174,12 @@ private struct LoggedScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilitySortPriority(1)
                 Button("Yes, I did") {
-                    if model.answer(id, approached: .yes) { follow(.gotContact) } else { locked = true }
+                    if model.answer(id, approached: .yes) { go(.followUp(id, .gotContact)) } else { locked = true }
                 }
                 .buttonStyle(.app(.flare))
                 .accessibilitySortPriority(1)
                 Button("Not this time") {
-                    if model.answer(id, approached: .no) { follow(nil) } else { locked = true }
+                    if model.answer(id, approached: .no) { go(.followUp(id, nil)) } else { locked = true }
                 }
                 .buttonStyle(.app(.secondary))
                 .accessibilitySortPriority(1)
@@ -308,7 +314,8 @@ private struct DetailScreen: View {
     let follow: (Step) -> Void
     @State private var deleting = false
     @State private var removingSelfie = false
-    @State private var selfieError: String?
+    @State private var removeError: String?
+    private static let notRemoved = "Couldn't remove it. Free some space on this iPhone, then try again."
 
     var body: some View {
         if let entry = model.entries.first(where: { $0.id == id }) {
@@ -337,6 +344,15 @@ private struct DetailScreen: View {
                     row("Contact", kind ?? (entry.gotContact == .no ? "No" : "None saved"), contact == nil ? "Add" : "Edit",
                         entry.gotContact == .yes ? { follow(.contact) } : editable ? { follow(.gotContact) } : nil)
                 }
+                #if WALK_BY
+                if model.isMutual(id) {
+                    row("Mutual", "You marked this. Only on this iPhone.", "Remove") {
+                        let removed = model.setMutual(id, false)
+                        removeError = removed ? nil : Self.notRemoved
+                        if removed { announceResult("Mutual mark removed") }
+                    }
+                }
+                #endif
                 // The recap only shows one on an approach.
                 if entry.approached == .yes || entry.selfieFile != nil {
                     row("Selfie", entry.selfieFile == nil ? "None" : "Stays on this iPhone",
@@ -352,8 +368,7 @@ private struct DetailScreen: View {
                                             titleVisibility: .visible) {
                             Button("Remove", role: .destructive) {
                                 let removed = model.deleteSelfie(id)
-                                selfieError = removed ? nil
-                                    : "Couldn't remove it. Free some space on this iPhone, then try again."
+                                removeError = removed ? nil : Self.notRemoved
                                 if removed { announceResult("Selfie removed") }
                             }
                             Button("Keep it", role: .cancel) {}
@@ -361,7 +376,7 @@ private struct DetailScreen: View {
                             Text("The entry stays, and so does your score.")
                         }
                 }
-                ErrorText(text: selfieError)
+                ErrorText(text: removeError)
             } footer: {
                 Button("Delete entry") { deleting = true }.buttonStyle(.app(.secondary))
                     .confirmationDialog("Delete this entry?", isPresented: $deleting, titleVisibility: .visible) {

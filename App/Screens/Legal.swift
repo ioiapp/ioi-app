@@ -28,10 +28,10 @@ enum LegalPage: String, Identifiable {
     private var walkByText: [String] {
         switch self {
         case .privacy:
-            ["Walk-by is optional and only for accounts aged 18 or over, by the birth date on our server. While its screen is open and switched on, your iPhone uses Bluetooth to check with iPhones nearby that have it on too whether you both pressed. If you both did, both show the same colour and word. No name or account passes between the phones, and we are never told who you met. The colour and word stay on your iPhone, are left out of backups and are hidden after 24 hours. Walk-by logs an IOI only if you tap to.",
+            ["Walk-by is optional and only for accounts aged 18 or over, by the birth date on our server. While its screen is open and switched on, your iPhone uses Bluetooth to check with iPhones nearby that have it on too whether you both pressed. If you both did, both show the same colour and word. No name or account passes between the phones, and we are never told who you met. The colour and word stay on your iPhone, are left out of backups and are hidden after 24 hours. Walk-by logs an IOI only if you tap to. If you mark an IOI as mutual, that mark stays on this iPhone with the entry until you remove it, delete the entry or delete your account. It is left out of backups, and friends and our server never get it. If you saved a contact or selfie with that entry, the mark sits beside it.",
              "What walk-by cannot stop. Any nearby Bluetooth program, not only a changed copy of this app, can tell that walk-by is on, find out that you pressed without anything showing on your iPhone, or answer yes so that you are shown a match. It may also be able to read your iPhone's name."]
         case .terms:
-            ["Walk-by is for people 18 and over. It is the one place the app says someone nearby may be interested. A match does not prove who that is, or that anyone is."]
+            ["Walk-by is for people 18 and over. It is the one place the app says someone nearby may be interested. A match does not prove who that is, or that anyone is. A mutual mark is your own note. It is not proof and not consent to anything."]
         case .rules, .contact, .licences:
             []
         }

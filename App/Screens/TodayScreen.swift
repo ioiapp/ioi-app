@@ -82,7 +82,7 @@ struct TodayScreen: View {
     @ViewBuilder private var walkByButton: some View {
         #if WALK_BY
         if model.isAdult {
-            Button("Open walk-by") { open(.walkBy) }
+            Button("Open walk-by") { open(.walkBy(nil)) }
                 .buttonStyle(.app(.quiet))
         }
         #endif
@@ -175,6 +175,9 @@ struct TodayScreen: View {
             parts.append("Contact not finished")
         }
         if isLate(entry) { parts.append("added late") }
+        #if WALK_BY
+        if model.isMutual(entry.id) { parts.append("Mutual") }
+        #endif
         return parts.joined(separator: " · ")
     }
 
