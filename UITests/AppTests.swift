@@ -883,7 +883,7 @@ final class AppTests: XCTestCase {
         see(text("That selfie didn't save. Try again."))
         shot("full-selfie")
         tap("Skip")
-        see(text("It's on your day"))
+        see(containing("Free some space"))
         shot("full-done")
         tap("Done")
         see(containing("Free some space on this iPhone"))

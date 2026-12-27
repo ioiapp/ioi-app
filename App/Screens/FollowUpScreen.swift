@@ -264,7 +264,7 @@ private struct DoneStep: View {
             DayLine(marks: marks(day, filled: entry.approached == .yes && count > 1, landed: landed || still),
                     axis: true, label: dayName(day, today: model.today), highlight: entry.mark.time)
                 .padding(.vertical, 24)
-            Heading("It's on your day", font: .title)
+            if !model.sync.saveFailed { Heading("It's on your day", font: .title) }
             // Where the recap is, at the moment there is first something to play.
             if day == model.today && !model.sync.saveFailed {
                 Muted("Tap Play your day on Today to watch it back.", font: .footnote)
