@@ -381,7 +381,7 @@ struct CardSheet: View {
                     } else if card.mine {
                         Text("You did it. If \(friend.name) does too, you'll both see that here.")
                     } else {
-                        Muted("\(friend.name) has the same card. They only see your tick if they have ticked it too.",
+                        Muted("\(friend.name) has the same card. They only see that you did it if they've done it too.",
                               font: .footnote)
                         Button("I did this") { tick(card, done: true) }.buttonStyle(.app(.secondary))
                             .disabled(busy)
