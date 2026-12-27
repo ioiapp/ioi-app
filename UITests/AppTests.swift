@@ -415,7 +415,7 @@ final class AppTests: XCTestCase {
         launch("friends", ["-demoFault", "reminder"])
         see(app.buttons["entry"].firstMatch)
         shot("today-with-entries")
-        XCTAssertTrue(app.buttons["Log an IOI"].isHittable, "logging must not need a scroll")
+        seeWithoutScrolling(app.buttons["Log an IOI"], "logging must not need a scroll")
         tap(app.buttons["entry"].firstMatch)
         see(app.buttons["Delete entry"])
         shot("entry-detail")
@@ -593,10 +593,20 @@ final class AppTests: XCTestCase {
     private func seeAnswersWithoutScrolling(file: StaticString = #filePath, line: UInt = #line) {
         see(text("IOI logged, just now"), file: file, line: line)
         for element in [text("Did you approach?"), app.buttons["Yes, I did"], app.buttons["Not this time"]] {
-            see(element, file: file, line: line)
-            XCTAssertTrue(element.isHittable && app.frame.contains(element.frame),
-                          "needs a scroll: \(element)", file: file, line: line)
+            seeWithoutScrolling(element, "needs a scroll", file: file, line: line)
         }
+    }
+
+    private func seeWithoutScrolling(_ element: XCUIElement, _ message: String,
+                                     file: StaticString = #filePath, line: UInt = #line) {
+        see(element, file: file, line: line)
+        // The screen may still be on its way in.
+        let settled = Date.now + 5
+        while !(reachable(element) && app.frame.contains(element.frame)) && Date.now < settled {
+            RunLoop.current.run(until: .now + 0.1)
+        }
+        XCTAssertTrue(reachable(element) && app.frame.contains(element.frame),
+                      "\(message): \(element)", file: file, line: line)
     }
 
     func testAnswersNeedNoScrollAfterLogging() {
