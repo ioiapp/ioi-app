@@ -284,7 +284,7 @@ final class AppTests: XCTestCase {
         tap("Set up IOI")
         shot("onboarding-birth")
         enterBirthDate(year: "2010")
-        see(text("Before you join"))
+        settle(text("Before you join"))
         XCTAssertFalse(app.buttons["Continue"].isEnabled, "consent must start unticked")
         shot("onboarding-consent")
         tap("Terms")
