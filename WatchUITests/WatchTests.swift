@@ -153,6 +153,15 @@ final class WatchTests: XCTestCase {
         expect("count", "0 IOIs today")
     }
 
+    // Home puts Log where Close was.
+    func testDoubleTapOnCloseLogsNothing() {
+        launch("-flakyDisk")
+        log.tap()
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 30))
+        app.buttons["Close"].doubleTap()
+        expect("count", "0 IOIs today")
+    }
+
     #if HEART_CATCH
     /// Starts a session fed a fixed series, which asks at once.
     private func startSession() {
