@@ -15,7 +15,12 @@ check() { # Target[/Class[/method]]
     *) echo "FAIL: no such test target: $1" >&2; fail=1; return ;;
   esac
   [ -z "$class" ] || grep -rqE "class $class([^A-Za-z0-9_]|$)" "$dir" || { echo "FAIL: no such test class: $1" >&2; fail=1; }
-  [ -z "$method" ] || grep -rqE "func $method\(" "$dir" || { echo "FAIL: no such test: $1" >&2; fail=1; }
+  # In that class or an extension of it: a method of another class selects nothing.
+  [ -z "$method" ] || find "$dir" -name '*.swift' -exec awk -v c="$class" -v m="$method" '
+    FNR == 1 || /^}/ { inside = 0 }
+    $0 ~ "^([^ \t/].*[ \t])?(class|extension) " c "([^A-Za-z0-9_]|$)" { inside = 1 }
+    inside && $0 ~ "func " m "\\(" { print }
+  ' {} + | grep -q . || { echo "FAIL: no such test: $1" >&2; fail=1; }
 }
 
 names=$(grep -rhoE -- '-(only|skip)-testing:[A-Za-z0-9_/]+' .github/workflows | cut -d: -f2)
