@@ -1084,6 +1084,38 @@ final class AppDataTests: XCTestCase {
         XCTAssertEqual(model.entries.map(\.id.raw), ["a"])
     }
 
+    // Written out by hand as the build of 26 December 2026 saved them. Don't bring these up to date: a phone
+    // in the field won't be.
+    func testFilesSavedByAnEarlierBuildStillLoad() async throws {
+        let index = #"{"last":"alice","signedIn":true,"underAge":false,"confirmed":["w1"],"switches":[{"at":1798100000,"from":"bob"}],"invite":{"code":"ABCDEFGHJK","at":1798113000}}"#
+        let state = #"{"entries":[{"id":"w1","occurredAt":1798110000,"loggedAt":1798110000,"utcOffset":0,"source":"watch","approached":"yes","gotContact":"yes","selfieFile":"w1-1798110060.jpg","selfieAt":1798110060,"posted":true,"deleted":false},{"id":"p2","occurredAt":1798111000,"loggedAt":1798111900,"utcOffset":-18000,"source":"phone","approached":"no","gotContact":"unanswered","posted":false,"deleted":false},{"id":"p3","occurredAt":1798112000,"loggedAt":1798112000,"utcOffset":0,"source":"phone","approached":"unanswered","gotContact":"unanswered","posted":false,"deleted":true}],"dirty":["p2"],"refused":["w1"],"needsRestore":false,"profile":{"id":"alice","name":"alice"},"adult":true,"sentInvite":"KJHGFEDCBA","evening":true,"reported":["eve"]}"#
+        let phone = Phone()
+        let alice = UserID(raw: "alice")
+        phone.backend.user = alice
+        phone.backend.profiles[alice] = Profile(id: alice, name: "alice")
+        phone.backend.networkDown = true
+        phone.disk.files["index"] = Array(index.utf8)
+        phone.disk.files["accounts/alice/state"] = Array(state.utf8)
+        let model = await phone.launch()
+        XCTAssertEqual(model.account, .ready(Profile(id: alice, name: "alice")))
+        XCTAssertEqual(model.pendingInvite, "ABCDEFGHJK")
+        XCTAssertEqual(phone.device.confirmed, ["w1"])
+        XCTAssertEqual(model.entries.map(\.id.raw), ["p2", "w1"])
+        XCTAssertEqual(model.entries.last?.gotContact, .yes)
+        XCTAssertEqual(model.entries.last?.selfieFile, "w1-1798110060.jpg")
+        XCTAssertEqual(model.entries.last?.posted, true)
+        XCTAssertEqual(model.sync.waiting, [IOIID(raw: "p2")])
+        XCTAssertEqual(model.sync.refused, [IOIID(raw: "w1")])
+        XCTAssertTrue(model.hasSentInvite)
+        XCTAssertTrue(model.eveningNote)
+        XCTAssertNil(model.card(with: UserID(raw: "eve")))
+        XCTAssertFalse(phone.disk.files.keys.contains { $0.contains(".damaged-") })
+        // From the older watch app, before the change of account.
+        model.receive(try phone.watchEntry("bobs", at: 1_798_099_000))
+        XCTAssertEqual(model.entries.count, 2)
+        XCTAssertEqual(phone.device.confirmed, ["w1", "bobs"])
+    }
+
     func testAnIndexFromBeforeStampsGetsOneAndKeepsIt() async throws {
         let phone = Phone()
         var model = await phone.launch()
