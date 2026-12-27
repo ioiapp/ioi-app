@@ -29,6 +29,8 @@ plant "IOIPrivate on the watch" "IOIPrivate outside" Watch/A.swift 'import IOIPr
 plant "IOIPrivate in the recap" "IOIPrivate outside" App/Recap/A.swift 'import IOIPrivate'
 plant "PhotosUI" "photo-library" App/A.swift 'import PhotosUI'
 plant "library read key" "photo-library" project.yml '        NSPhotoLibraryUsageDescription: x'
+plant "back camera" "a camera other" App/A.swift 'let c = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)'
+plant "any camera" "a camera other" App/A.swift 'let c = AVCaptureDevice.default(for: .video)'
 plant "ungated HealthKit" "HealthKit code" Watch/A.swift 'import HealthKit'
 plant "ungated HealthKit in the widget" "HealthKit code" WatchWidget/A.swift 'import HealthKit'
 plant "ungated HealthKit in the phone widget" "HealthKit code" Widget/A.swift 'import HealthKit'

@@ -66,6 +66,9 @@ done
 # 2. No photo-library access (saving from the share sheet, the add-only key, is allowed).
 report "photo-library access" "$(search 'PhotosUI|import +Photos([^A-Za-z]|$)|PHPhotoLibrary|PHAsset|PHPicker|PhotosPicker|UIImagePickerController|NSPhotoLibraryUsageDescription' project.yml App Shared Widget Watch WatchWidget Packages)"
 
+# Selfies only: the camera code is left out in the simulator, so no other test would notice.
+report "a camera other than the front one" "$(search 'position: *[.](back|unspecified)|DiscoverySession|AVCaptureDevice[.](default[(]for:|devices)' App)"
+
 # 3. No HealthKit outside the development configuration.
 # The development build's own keys and entitlement live in Development/, which nothing else may use.
 report "HealthKit key or entitlement" "$(search '[Hh]ealth[Kk]it|NSHealth' project.yml; find App Shared Widget Watch WatchWidget -type f \( -name '*.plist' -o -name '*.entitlements' \) -exec grep -HniE 'healthkit|NSHealth' {} + || true)"
