@@ -1207,6 +1207,21 @@ final class AppDataTests: XCTestCase {
         XCTAssertTrue(aside.values.allSatisfy { $0 == [0xFF] })
     }
 
+    func testADamagedFileFromBeforeSigningInIsKept() async throws {
+        let phone = Phone()
+        let model = await phone.launch()
+        try await phone.signIn(model)
+        try await model.signOut()
+        try await phone.signIn(model, "bob")
+        try await model.deleteAccount()
+        _ = logged(model.log())
+        phone.disk.files["local/state"] = [1, 2, 3]
+        try await phone.signIn(model)
+        XCTAssertTrue(phone.disk.list("local").isEmpty)
+        let kept = phone.disk.files.filter { $0.key.hasPrefix("accounts/alice/") && $0.key.contains(".damaged-") }
+        XCTAssertEqual(Array(kept.values), [[1, 2, 3]])
+    }
+
     func testALostStateFileGetsItsPhotosAndContactsBack() async throws {
         let phone = Phone()
         var model = await phone.launch()

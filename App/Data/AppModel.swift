@@ -1373,6 +1373,11 @@ final class AppModel {
                     mine.entries.append(entry)
                 }
                 try disk.write("\(home)/state", coder.encode(mine), .state)
+                // A damaged file was only set aside. Renamed again, as this account's may have been in the same second.
+                for path in disk.list("local") {
+                    guard let name = path.split(separator: "/").last, name.contains(".damaged-") else { continue }
+                    try disk.move("local/\(name)", to: "\(home)/local-\(name)")
+                }
                 disk.remove("local")
             } catch {
                 return
