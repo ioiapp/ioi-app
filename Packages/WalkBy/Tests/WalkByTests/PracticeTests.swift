@@ -58,7 +58,7 @@ private struct App {
     var app = try App()
     app.send(.setOn(true))
     for round in 1...3 {
-        app.run(25)
+        app.run(65)
         app.send(.press)
         app.run(5)
         #expect(app.effects.matched.count == round)

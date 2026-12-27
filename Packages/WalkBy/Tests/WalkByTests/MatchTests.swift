@@ -38,7 +38,7 @@ func oneSidedPressLooksExactlyLikeNoPress(presser: Int) throws {
         sim.connect(0, 1)
         sim.run(3)
         if pressing { sim.press(presser) }
-        sim.run(40)
+        sim.run(80)
         return sim
     }
     let quiet = try encounter(pressing: false)
@@ -67,10 +67,10 @@ func oneSidedPressLooksExactlyLikeNoPress(presser: Int) throws {
     sim.connect(0, 1)
     sim.run(3)
     sim.press(0)
-    sim.run(21)
+    sim.run(61)
     #expect(sim.engines[0].pressUntil == nil)
     sim.press(1)
-    sim.run(30)
+    sim.run(70)
     #expect(sim.shown(0).isEmpty && sim.shown(1).isEmpty)
 }
 
@@ -79,7 +79,7 @@ func oneSidedPressLooksExactlyLikeNoPress(presser: Int) throws {
     sim.connect(0, 1)
     sim.run(3)
     sim.press(0)
-    sim.run(17)
+    sim.run(57)
     sim.press(1)
     sim.run(3)
     #expect(sim.matched(0, 1))
@@ -116,7 +116,7 @@ func onlyClosePhonesMatch(rssi: Int, matches: Bool) throws {
     #expect(phone.pressesLeft(at: t0 + 3600) == 1)
     #expect(phone.handle(.press, at: t0 + 3600).refusals.isEmpty)
     #expect(phone.handle(.press, at: t0 + 3601).refusals == [.alreadyPressed])
-    #expect(phone.pressUntil == t0 + 3620)
+    #expect(phone.pressUntil == t0 + 3660)
 }
 
 @Test func theLimitSurvivesARestart() throws {
@@ -132,7 +132,7 @@ func onlyClosePhonesMatch(rssi: Int, matches: Bool) throws {
     sim.connect(0, 1)
     for _ in 0..<5 {
         sim.press(0, 1)
-        sim.run(30)
+        sim.run(70)
     }
     #expect(sim.shown(0).count == 5 && sim.effects[0].refusals.isEmpty)
     #expect(sim.engines[0].pressesLeft(at: sim.now) == 3)
@@ -163,7 +163,7 @@ func onlyClosePhonesMatch(rssi: Int, matches: Bool) throws {
     sim.press(0, 1)
     sim.run(5)
     let first = try #require(sim.engines[0].matches.first)
-    sim.run(30)
+    sim.run(70)
     #expect(sim.shown(0).count == 1)
     sim.press(0, 1)
     sim.run(5)
@@ -176,7 +176,7 @@ func onlyClosePhonesMatch(rssi: Int, matches: Bool) throws {
     let lone = try Sim()
     lone.connect(0, 1)
     lone.press(0)
-    lone.run(19)
+    lone.run(59)
     #expect(!lone.effects[0].contains(.pressEnded))
     lone.run(20)
     #expect(lone.effects[0].filter { $0 == .pressEnded }.count == 1 && !lone.engines[0].pressMatched)
@@ -187,7 +187,7 @@ func onlyClosePhonesMatch(rssi: Int, matches: Bool) throws {
     both.press(0, 1)
     both.run(3)
     #expect(both.engines[0].pressUntil != nil && both.engines[0].pressMatched)
-    both.run(30)
+    both.run(70)
     #expect(both.engines[0].pressUntil == nil && !both.effects[0].contains(.pressEnded))
 }
 
@@ -195,7 +195,7 @@ func onlyClosePhonesMatch(rssi: Int, matches: Bool) throws {
     let sim = try Sim()
     sim.connect(0, 1)
     sim.press(0)
-    sim.run(18.5)
+    sim.run(58.5)
     sim.stalled = true
     sim.press(1)
     sim.run(2.5)
@@ -210,6 +210,6 @@ func onlyClosePhonesMatch(rssi: Int, matches: Bool) throws {
     var phone = try engine(0)
     _ = phone.handle(.press, at: t0)
     var effects = phone.handle(.setOn(false), at: t0 + 5)
-    effects += phone.handle(.tick, at: t0 + 30)
+    effects += phone.handle(.tick, at: t0 + 70)
     #expect(!effects.contains(.pressEnded))
 }

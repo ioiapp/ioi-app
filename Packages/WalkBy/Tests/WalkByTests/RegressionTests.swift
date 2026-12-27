@@ -33,7 +33,7 @@ private struct PracticeNearARealPhone {
 @Test func aPressWithPracticeOnReachesOnlyThePracticePerson() throws {
     var near = try PracticeNearARealPhone()
     near.sim.press(0, 1)
-    near.run(19)
+    near.run(59)
     #expect(near.sim.effects[0].matched.map(\.isPractice) == [true] && near.sim.shown(1).isEmpty)
     // Off again: the next press is a real one.
     near.sim.engines[0].practiceOn = false
@@ -53,7 +53,7 @@ func switchingPracticeDuringAPressMakesItReachNobodyReal(startsOn: Bool) throws 
     near.sim.engines[0].practiceOn = !startsOn
     near.run(1)
     near.sim.send(1, .press)
-    near.run(15)
+    near.run(55)
     #expect(near.sim.shown(0).isEmpty && near.sim.shown(1).isEmpty)
 }
 
@@ -71,7 +71,7 @@ func switchingPracticeDuringAPressMakesItReachNobodyReal(startsOn: Bool) throws 
     let sim = try Sim(engines: [engine(0, autoOff: longOn), engine(1, autoOff: longOn)])
     sim.connect(0, 1)
     sim.press(0, 1)
-    sim.run(30)
+    sim.run(70)
     let back = sim.now - 3600
     sim.now = back
     sim.press(0, 1)

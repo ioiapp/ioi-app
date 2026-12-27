@@ -3,7 +3,9 @@ import Foundation
 /// Every threshold and timing. Times are in seconds.
 public struct Tuning: Sendable {
     // Press
-    public var pressWindow: TimeInterval = 20
+    /// Long enough for the other person to take out their phone, open the app and press after you did, and for one
+    /// failed connection. No longer: any two people near each other who press within this time can match.
+    public var pressWindow: TimeInterval = 60
     /// Presses that did not end in a match.
     public var pressesPerHour = 3
     // Radio
@@ -11,6 +13,9 @@ public struct Tuning: Sendable {
     public var beat: TimeInterval = 1
     public var helloTimeout: TimeInterval = 5
     public var roundTimeout: TimeInterval = 5
+    /// From a yes on both sides to the central's next check on that link. A silent link loses its place a little
+    /// after this, so it must not grow with `pressWindow`.
+    var matchPause: TimeInterval = 20
     /// Median of the last 1 to 3 readings (dBm) must be at least this. iPhones held in hand read about -49 to -60
     /// at 1 m (github.com/mitll/MIT-Matrix-Data) and nothing is published beyond 5 m, so tune on real phones.
     public var nearRSSI = -85

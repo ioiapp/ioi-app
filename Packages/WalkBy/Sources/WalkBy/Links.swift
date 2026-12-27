@@ -58,7 +58,7 @@ extension Engine {
         // after a match.
         if links.count >= tuning.maxLinks {
             let quiet = links.filter {
-                $0.round == nil && now.timeIntervalSince($0.active) >= tuning.pressWindow + tuning.roundTimeout
+                $0.round == nil && now.timeIntervalSince($0.active) >= tuning.matchPause + tuning.roundTimeout
             }
             if let idle = quiet.min(by: { $0.active < $1.active }) { drop(idle.id, retryAfter: tuning.reconnectDelay) }
         }
@@ -93,7 +93,7 @@ extension Engine {
         for i in links.indices where links[i].id.isCentral && links[i].channel != nil {
             if let due = links[i].nextRound {
                 // A due time further off than any we set means the clock was moved back.
-                if now < due, due.timeIntervalSince(now) <= tuning.pressWindow { continue }
+                if now < due, due.timeIntervalSince(now) <= tuning.matchPause { continue }
                 if links[i].round != nil {  // still busy: skip this beat
                     links[i].nextRound = due.addingTimeInterval(tuning.beat)
                     continue
@@ -249,7 +249,7 @@ extension Engine {
             bind(yes, on: i)
             if yes.start == press?.start { press!.unconfirmed += 1 }
             links[i].match = LinkMatch(press: yes, z: z, half: round.half, peerHalfHash: peerHalfHash)
-            links[i].nextRound = now.addingTimeInterval(tuning.pressWindow)
+            links[i].nextRound = now.addingTimeInterval(tuning.matchPause)
 
         case (Wire.Kind.open, 64) where !isCentral:
             let z = Data(body.prefix(32)), peerHalf = Data(body.suffix(32))

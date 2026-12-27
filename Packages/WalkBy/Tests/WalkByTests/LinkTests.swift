@@ -59,7 +59,7 @@ func aDamagedPacketNeverShowsWrongDataAndTheNextPressWorks(damage: Damage) throw
     for hit in 0..<(try packetsInAMatch()) {
         let sim = try encounter { number, data in number == hit ? damage.apply(to: data) : [data] }
         expectOnlyTrueMatches(sim)
-        sim.run(20)
+        sim.run(60)
         let before = (sim.shown(0).count, sim.shown(1).count)
         sim.press(0, 1)
         sim.run(19)
@@ -111,7 +111,7 @@ func withThreePhonesTheFirstMatchTakesThePress(topology: Int) throws {
     let sim = try Sim(3)
     for (central, peripheral) in topologies[topology] { sim.connect(central, peripheral) }
     sim.press(0, 1, 2)
-    sim.run(19)
+    sim.run(59)
     #expect(sim.shown(0).count == 1)
     let partner = sim.shown(1) == sim.shown(0) ? 1 : 2
     #expect(sim.matched(0, partner))
@@ -127,7 +127,7 @@ func someonePressingAfterTheMatchGetsNothing(topology: Int) throws {
     sim.run(4)
     #expect(sim.matched(0, 1))
     sim.press(2)
-    sim.run(15)
+    sim.run(55)
     #expect(sim.matched(0, 1) && sim.shown(2).isEmpty)
 }
 

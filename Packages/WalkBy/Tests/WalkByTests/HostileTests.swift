@@ -48,7 +48,7 @@ func silenceInTheMiddleOfACheckClosesTheLink(engineIsCentral: Bool) throws {
 }
 
 // A peripheral that said yes could sit on its confirmation and spring the match later.
-@Test(arguments: [(24.0, true), (26.0, false), (600.0, false)])
+@Test(arguments: [(64.0, true), (66.0, false), (600.0, false)])
 func aLateConfirmationShowsNothing(after: TimeInterval, shows: Bool) throws {
     var peer = try RawPeer(engineIsCentral: true)
     peer.feed(.press)
