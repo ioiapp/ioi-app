@@ -72,6 +72,8 @@ final class HeartSession: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuild
         do {
             try await builder.beginCollection(at: Date())
         } catch {
+            // Ended by the system meanwhile, which has been said already. Throwing now could clear a newer session.
+            guard self.session === session else { return }
             stop()
             throw error
         }
