@@ -23,12 +23,10 @@ struct WalkByScreen: View {
                 if let found = walk.found {
                     MatchPage(walk: walk, found: found, close: close, follow: follow).transition(.push(from: .trailing))
                 } else {
-                    PressPage(walk: walk) {
-                        // Now, not once the cover has slid away: closing takes a press back.
-                        walk.stop()
-                        close()
-                    }
-                    .transition(.opacity)
+                    PressPage(walk: walk, close: leave)
+                        // VoiceOver's own way to close.
+                        .accessibilityAction(.escape, leave)
+                        .transition(.opacity)
                 }
             } else if failed {
                 Page(centred: true) {
@@ -54,7 +52,13 @@ struct WalkByScreen: View {
         }
         .onChange(of: scenePhase) { walk?.isInBackground = scenePhase == .background }
         // Signed out, or the server no longer says adult.
-        .onChange(of: app.isAdult) { if !app.isAdult { close() } }
+        .onChange(of: app.isAdult) { if !app.isAdult { leave() } }
+    }
+
+    /// Stops now, not once the cover has slid away: closing takes a press back.
+    private func leave() {
+        walk?.stop()
+        close()
     }
 }
 
@@ -163,7 +167,10 @@ private struct PressPage: View {
         Muted(walk.pressRanOut ? WalkByModel.noMatch
               : engine.pressUntil != nil && !engine.pressMatched ? takeBack(engine)
               : "A press lasts \(Int(engine.tuning.pressWindow)) seconds. A press isn't aimed.")
-        if walk.entry == nil {
+        if walk.entry != nil {
+            // The page from before the first press is gone, and they can press again from here.
+            Muted(Self.warning)
+        } else {
             Muted("\(counted(engine.pressesLeft(at: Date()), "press", "presses")) left this hour", font: .footnote)
         }
     }

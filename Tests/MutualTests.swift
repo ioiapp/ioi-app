@@ -216,6 +216,10 @@ final class MutualTests: XCTestCase {
         XCTAssertTrue(walk.pressWaiting)
         XCTAssertNil(walk.engine.pressUntil)
         XCTAssertEqual(walk.engine.pressesLeft(at: Date()), left, "waiting uses none up")
+        walk.isInBackground = true
+        XCTAssertFalse(walk.pressWaiting, "leaving the app drops it")
+        walk.press()
+        XCTAssertTrue(walk.pressWaiting)
         walk.stop()
         XCTAssertFalse(walk.pressWaiting)
 

@@ -88,7 +88,11 @@ final class WalkByModel {
 
     /// iOS stops the radios in the background and does not promise to restart them, so do both here.
     var isInBackground = false {
-        didSet { follow() }
+        didSet {
+            // Back later, perhaps beside someone else, it must not start by itself.
+            if isInBackground { pressWaiting = false }
+            follow()
+        }
     }
 
     var practiceOn: Bool {
