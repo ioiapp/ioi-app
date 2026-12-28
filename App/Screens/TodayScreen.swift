@@ -47,6 +47,11 @@ struct TodayScreen: View {
             reactions(today)
             let offer = playOffer(today)
             playButton(offer, today)
+            // Only on the first day: from then on the recap is known, with or without friends.
+            if !today.isEmpty && today.count == model.entries.count && !model.checkingEarlier
+                && model.hasNobodyToPostTo && !model.isAgeDisputed && !model.hasSentInvite {
+                Muted("To post it, invite a friend under Friends.", font: .footnote)
+            }
             if today.isEmpty {
                 Muted(offer == .lastWeek && day == weekStart(ofDay: day)
                     ? "Last week is ready to play."
