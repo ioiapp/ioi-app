@@ -34,9 +34,17 @@ insert into private.birthdates (user_id, birth_date) values
 select pg_temp.befriend('1', '2');
 select pg_temp.befriend('1', '3');
 select pg_temp.react(o, f) from (values ('1','1'), ('1','2'), ('2','1'), ('1','3'), ('3','1')) v(o, f);
+insert into public.iois (id, owner, occurred_at, logged_at, utc_offset, posted)
+values ('70000000-0000-0000-0000-000000000001', pg_temp.u('1'), 8690000, 8690000, 0, true);
 
 select pg_temp.login('2');
+select is((select count(*)::int from iois), 1, 'a friend sees the posted day');
 delete from friendships where user_low = pg_temp.u('1');
+select is((select count(*)::int from profiles), 1, 'once it ends: only my own profile');
+select is_empty('select * from iois', 'no entries');
+select is((select count(*)::int from stats(0, 100000)), 1, 'no counts');
+select throws_ok($$ insert into reactions (owner, day, kind) values (pg_temp.u('1'), 100, 'fire') $$,
+  '42501', null, 'and no reacting');
 reset role;
 select is(pg_temp.left_over(), '11 13 31', 'removing a friend takes both people''s reactions, and no others');
 

@@ -229,31 +229,60 @@ test("removing a friend who was just banned really removes them", async () => {
   assert.equal(friendships(a, b), "0");
 });
 
+// Our tables with this text anywhere in a row. Left out: the two about nobody, and the one naming
+// the App Review account, which review_login.test.sql covers.
+const tables = () =>
+  sql(`select schemaname || '.' || tablename from pg_tables where schemaname in ('public', 'private')
+       and tablename not in ('blocked_words', 'report_alert', 'review_account') order by 1`).split("\n");
+const holding = (text) =>
+  tables().filter((table) => sql(`select exists (select 1 from ${table} x where x::text like '%${text}%')`) === "t");
+
 test("account deletion removes everything, keeps reports, and can be retried", async () => {
-  const [a, b] = [await newUser("Kit"), await newUser("Lou")];
+  const [a, b, c, d] = [await newUser("Kit"), await newUser("Lou"), await newUser("Moe"), await newUser("Ned")];
+  const email = sql(`select email from auth.users where id = '${a.id}'`);
   assert.equal(await redeem(b, await invite(a)), true);
   assert.equal(await accept(a, b), true);
-  assert.equal((await upsert(a, entry())).status, 201);
+  for (const user of [a, b]) assert.equal((await upsert(user, entry())).status, 201);
   assert.equal(await count(b, `/rest/v1/iois?owner=eq.${a.id}`), 1);
   const gone = entry();
   assert.equal((await upsert(a, gone)).status, 201);
   await call(`/rest/v1/iois?id=eq.${gone.id}`, { token: a.token, method: "DELETE" });
   assert.equal((await upsert(a, gone)).data.code, "PT422", "a deleted entry stays deleted");
+  // both ways: reactions, ticks, blocks, a request and the code it used
+  const day = sql(`select day from iois where owner = '${a.id}'`);
+  const week = Math.floor((Math.floor((Date.now() / 1000 - 14400) / 86400) + 3) / 7) * 7 - 3;
+  const [low, high] = [a.id, b.id].sort();
+  for (const [user, other] of [[a, b], [b, a]]) {
+    const reaction = { owner: other.id, day: Number(day), kind: "fire" };
+    assert.equal((await call("/rest/v1/reactions", { token: user.token, body: reaction })).status, 201);
+    const tick = { user_low: low, user_high: high, week, card: 3 };
+    assert.equal((await call("/rest/v1/card_ticks", { token: user.token, body: tick })).status, 201);
+  }
+  assert.equal((await block(a, c)).status, 201);
+  assert.equal((await block(c, a)).status, 201);
+  assert.equal(await redeem(a, await invite(d)), true);
+  assert.equal(await redeem(d, await invite(a)), true);
+  assert.equal(await redeem(a, "WRONG"), false);
   await invite(a);
+  assert.equal((await call("/rest/v1/reports", { token: a.token, body: { target: c.id, reason: "spam" } })).status, 201);
   assert.equal((await call("/rest/v1/reports", { token: b.token, body: { target: a.id, reason: "spam" } })).status, 201);
+  // Or the check after deletion proves nothing. A new table fails here until this test fills it.
+  assert.deepEqual(holding(a.id), tables());
 
   assert.equal((await call("/functions/v1/delete-account")).status, 401, "the public key is not a user");
   assert.equal((await call("/functions/v1/delete-account", { token: a.token })).status, 204);
 
-  for (const [table, column] of [
-    ["auth.users", "id"], ["profiles", "id"], ["private.birthdates", "user_id"], ["iois", "owner"],
-    ["friendships", "user_low"], ["friendships", "user_high"], ["invites", "owner"],
-    ["private.deleted_iois", "owner"],
-  ]) {
-    assert.equal(sql(`select count(*) from ${table} where ${column} = '${a.id}'`), "0", `${table}.${column}`);
+  // the privacy policy keeps safety reports, with the name and address of who they are about
+  assert.deepEqual(holding(a.id), ["public.reports"]);
+  assert.deepEqual(holding(email), ["public.reports"]);
+  assert.equal(sql(`select count(*) from reports where reporter = '${a.id}' and (reports::text like '%Kit%' or reports::text like '%${email}%')`),
+    "0", "one they sent has only their id");
+  for (const [table, column] of [["users", "id"], ["identities", "user_id"], ["sessions", "user_id"]]) {
+    assert.equal(sql(`select count(*) from auth.${table} where ${column} = '${a.id}'`), "0", `auth.${table}`);
   }
   assert.equal(sql(`select count(*) from reports where target = '${a.id}'`), "1");
   assert.equal(sql(`select count(*) from profiles where id = '${b.id}'`), "1", "the friend is untouched");
+  assert.equal(sql(`select count(*) from iois where owner = '${b.id}'`), "1", "and their entry");
 
   // the old token is still signed and unexpired: it must be useless
   assert.equal(await count(a, "/rest/v1/profiles"), 0);
