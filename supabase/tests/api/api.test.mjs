@@ -217,6 +217,18 @@ test("a block racing an accept never leaves a friendship, and unblock restores n
   }
 });
 
+test("removing a friend who was just banned really removes them", async () => {
+  const [a, b] = [await newUser("Tia"), await newUser("Uma")];
+  assert.equal(await redeem(b, await invite(a)), true);
+  assert.equal(await accept(a, b), true);
+  sql(`update auth.users set banned_until = now() + interval '1 day' where id = '${b.id}'`);
+  assert.equal(await count(a, "/rest/v1/friendships"), 0, "hidden");
+  const [low, high] = [a.id, b.id].sort();
+  const path = `/rest/v1/friendships?user_low=eq.${low}&user_high=eq.${high}`;
+  assert.equal((await call(path, { token: a.token, method: "DELETE" })).status, 204);
+  assert.equal(friendships(a, b), "0");
+});
+
 test("account deletion removes everything, keeps reports, and can be retried", async () => {
   const [a, b] = [await newUser("Kit"), await newUser("Lou")];
   assert.equal(await redeem(b, await invite(a)), true);

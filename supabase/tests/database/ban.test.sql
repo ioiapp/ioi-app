@@ -27,10 +27,18 @@ insert into public.iois (id, owner, occurred_at, logged_at, utc_offset, posted) 
   ('60000000-0000-0000-0000-000000000007', pg_temp.u('7'), 8640000, 8640000, 0, true),
   ('60000000-0000-0000-0000-000000000008', pg_temp.u('8'), 8640000, 8640000, 0, true);
 create temp table codes (code text);
-grant all on codes to authenticated;
+create temp table banned_codes (code text);
+grant all on codes, banned_codes to authenticated;
 select pg_temp.login('9'); insert into codes values (create_invite());
+select pg_temp.login('7'); insert into banned_codes values (create_invite());
 
 reset role;
+insert into public.friend_requests (from_user, to_user) values
+  (pg_temp.u('7'), pg_temp.u('9')), (pg_temp.u('9'), pg_temp.u('7'));
+insert into public.card_ticks (user_low, user_high, week, from_user, card)
+  select pg_temp.u('7'), pg_temp.u('8'), 95, pg_temp.u(x), 3 from unnest(array['7','8']) x;
+insert into public.reactions (owner, day, from_user, kind)
+  select owner, day, pg_temp.u('8'), 'fire' from public.iois where owner = pg_temp.u('7');
 update auth.users set banned_until = now() + interval '100 years' where id = pg_temp.u('7');
 
 select pg_temp.login('7');
@@ -40,10 +48,30 @@ select throws_ok($$ insert into reactions (owner, day, kind) select pg_temp.u('8
   '42501', null, 'banned: no reaction');
 select ok(not redeem_invite((select code from codes)), 'banned: no new connections');
 select throws_ok('select my_band()', 'P0001', 'banned', 'banned: not taken for an age that does not match');
+select is((select count(*)::int from stats(0, 100000)), 1, 'banned: only their own counts');
+select is_empty('select * from friendships', 'banned: no friendships');
+select is_empty('select * from card_ticks', 'banned: no ticks');
+select is_empty('select * from reactions', 'banned: no reactions, not even on their own day');
+select is_empty('select * from requests()', 'banned: no requests');
+select pg_temp.login('9');
+select is_empty('select * from requests()', 'a request from the banned one is gone');
+select ok(not redeem_invite((select code from banned_codes)), 'and their code is dead');
+select ok(not answer_request(pg_temp.u('7'), true), 'and they cannot be accepted');
 select pg_temp.login('8');
 select is((select count(*)::int from profiles), 1, 'friend: the banned one is gone');
 select is((select count(*)::int from iois where owner = pg_temp.u('7')), 0, 'friend: and their entries');
 select is((select count(*)::int from stats(0, 100000)), 1, 'friend: and their counts');
+select is_empty('select * from card_ticks', 'friend: and their ticks');
+select is_empty('select * from reactions', 'friend: and what was left on their days');
+select is_empty('select * from friendships', 'friend: and the friendship');
+
+-- "Remove friend" from a list that still shows them. The API sets the method; api.test.mjs sends the request.
+select set_config('request.method', 'DELETE', true);
+select is((select count(*)::int from friendships), 1, 'friend: a removal reaches the hidden friendship');
+select pg_temp.login('9');
+select is_empty('select * from friendships', 'and nobody else''s does');
+select set_config('request.method', 'GET', true);
+select pg_temp.login('8');
 
 -- their list may still show the banned one
 insert into blocks (blocked) values (pg_temp.u('7'));
