@@ -73,7 +73,9 @@ private struct PressPage: View {
         // Reading the engine redraws this on every tick, which keeps the countdown current.
         let engine = walk.engine
         Page {
+            // Where the logged screen it opens from has it.
             Button("Close", action: close).buttonStyle(.app(.quiet, compact: true))
+                .frame(maxWidth: .infinity, alignment: .trailing)
             Heading(walk.entry == nil ? "Walk-by" : "Was it mutual?")
             if let id = walk.entry {
                 if !app.entries.contains(where: { $0.id == id }) {
@@ -146,9 +148,9 @@ private struct PressPage: View {
                 Text("A press isn't aimed. \(Self.warning)").padding(.bottom, 12)
                 Muted(takeBack(engine)).padding(.bottom, 12)
             }
-            Line { TwoLines(title: "A match shows", detail: "The same colour and word on both iPhones. Now and then only one shows it. No names are sent.") }
-            Line { TwoLines(title: "Keep this screen open", detail: "Both of you. A locked iPhone matches no one. Walk-by switches off after \(Int(engine.tuning.autoOff / 60)) minutes.") }
-            if walk.entry == nil { Line { TwoLines(title: "A press isn't aimed", detail: Self.warning) } }
+            Line { TwoLines(title: "A match shows", detail: "The same colour and word on both iPhones. Now and then only one shows it. No names are sent.").padding(.vertical, 8) }
+            Line { TwoLines(title: "Keep this screen open", detail: "Both of you. A locked iPhone matches no one. Walk-by switches off after \(Int(engine.tuning.autoOff / 60)) minutes.").padding(.vertical, 8) }
+            if walk.entry == nil { Line { TwoLines(title: "A press isn't aimed", detail: Self.warning).padding(.vertical, 8) } }
         }
     }
 
@@ -300,7 +302,7 @@ private struct Sign: View {
     let match: Match
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             Circle().fill(colour).frame(width: 120, height: 120).accessibilityHidden(true)
             Heading("\(match.colour) \(match.word)")
         }
