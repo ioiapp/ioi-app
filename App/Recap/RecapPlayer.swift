@@ -201,6 +201,7 @@ struct RecapPlayer: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: oneLine, vertical: false)
                 .padding(.horizontal, 12)
+                .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .foregroundStyle(filled ? Color.ink : colour)
                 .background {
