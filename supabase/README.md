@@ -192,7 +192,7 @@ project (the `scale` database test prints bytes per row). Limits from
 | Limit | What it means for us | Roughly |
 |---|---|---|
 | Resend: 100 emails a day, 3,000 a month | Runs out first at launch: every sign-up and sign-in is an email | Under 100 new people a day |
-| 5 GB traffic a month | One refresh of the app is about 0.1 MB with 10 friends and a year of days, 0.7 MB with 50 friends and three years (before compression) | 50,000 refreshes a month (a few hundred daily users), or 7,000 for the heaviest |
+| 5 GB traffic a month | One refresh of the app is about 0.1 MB with 10 friends, 0.4 MB with 50 who each post and get two reactions a day (before compression), however many years they have logged | 50,000 refreshes a month (a few hundred daily users), or 12,000 for the heaviest |
 | 500 MB database, about 50 MB used when empty | One person logging and reacting once a day adds about 0.13 MB a year | 3,000 people for one year, 1,000 for three |
 | 50,000 monthly users, 500,000 function calls | Not what stops us | |
 

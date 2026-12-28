@@ -121,7 +121,7 @@ select results_eq($$ select count(*)::int from stats(0, 100000) $$, array[2], 's
 select results_eq($$ select iois from stats(0, 100000) where user_id = pg_temp.u('b') $$, array[0], 'stats: my own zero row');
 select results_eq($$ select iois from stats(0, pg_temp.today() - 1) order by user_id $$, array[0, 0], 'stats: to_day bounds the range and keeps zero scores');
 select is((select array_to_string(proargnames, ',') from pg_proc where oid = 'public.stats(integer,integer)'::regprocedure),
-  'from_day,to_day,user_id,name,iois,approaches,days,approach_days', 'stats return counts and days only');
+  'from_day,to_day,user_id,name,iois,approaches', 'stats return totals only');
 
 -- Matrix: blocked, non-friend, other band ----------------------------------------
 reset role;
