@@ -123,6 +123,8 @@ final class PhoneDevice: NSObject, Device, WCSessionDelegate, UNUserNotification
     func notifyNewEntry(_ id: IOIID) {
         let content = UNMutableNotificationContent()
         content.title = "Finish your entry?"
+        // Not which one: it shows on the lock screen.
+        content.body = "There is still a question to answer."
         content.userInfo = ["entry": id.raw]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id.raw, content: content, trigger: nil))
     }
