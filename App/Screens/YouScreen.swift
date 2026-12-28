@@ -34,6 +34,7 @@ struct YouScreen: View {
                             }
                         })) {
                             TwoLines(title: "Evening recap", detail: "One quiet note at 20:30, only on days you logged")
+                                .padding(.vertical, 8)
                         }
                         // White knob on grey read as off. The knob cannot be coloured, so the track carries it.
                         .tint(Color.flare)

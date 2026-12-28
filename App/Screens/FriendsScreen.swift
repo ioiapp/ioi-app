@@ -181,7 +181,7 @@ struct FriendsScreen: View {
             }
             // Beside the button that fell back, not at the top of a list that may be scrolled.
             ErrorText(text: taps.failedKey == recap.key ? failure : nil)
-            Rectangle().fill(Color.divider).frame(height: 1)
+            Rectangle().fill(Color.divider).frame(height: 1).padding(.top, 8)
         }
         .padding(.vertical, 8)
         // So a reaction button is heard as belonging to this person's recap.
