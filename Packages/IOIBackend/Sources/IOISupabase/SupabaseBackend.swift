@@ -42,17 +42,21 @@ public struct SupabaseBackend: Backend {
         let headers = ["apikey": publishableKey]
         let auth = AuthClient(url: url.appendingPathComponent("auth/v1"), headers: headers,
                               flowType: .implicit, localStorage: storage, logger: nil, fetch: fetch)
-        let signedIn: Fetch = { request in
-            var request = request
-            request.setValue("Bearer \(try await auth.session.accessToken)", forHTTPHeaderField: "Authorization")
-            return try await fetch(request)
-        }
         // A phone with a slow clock takes an expired token for a good one, so renew it once.
         let renewing: Fetch = { request in
-            let answer = try await signedIn(request)
+            guard let user = auth.currentUser?.id else { throw BackendError.signedOut }
+            let session = try await auth.session
+            guard session.user.id == user else { throw CancellationError() }
+            var request = request
+            request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+            let answer = try await fetch(request)
             guard (answer.1 as? HTTPURLResponse)?.statusCode == 401 else { return answer }
-            _ = try await auth.refreshSession()
-            return try await signedIn(request)
+            // The next login may already own the auth client. Send only the token we checked.
+            guard auth.currentUser?.id == user else { throw CancellationError() }
+            let renewed = try await auth.refreshSession()
+            guard renewed.user.id == user, auth.currentUser?.id == user else { throw CancellationError() }
+            request.setValue("Bearer \(renewed.accessToken)", forHTTPHeaderField: "Authorization")
+            return try await fetch(request)
         }
         self.auth = auth
         // The app retries by itself, so the library does not.

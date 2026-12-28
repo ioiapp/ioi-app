@@ -365,6 +365,57 @@ final class SupabaseBackendTests: XCTestCase {
         }
     }
 
+    private static let nextSession = """
+        {"access_token":"next","token_type":"bearer","expires_in":3600,"expires_at":4000000000,
+         "refresh_token":"next-refresh","user":{"id":"\(other.raw)",
+         "aud":"authenticated","created_at":"2026-12-24T12:00:00Z","updated_at":"2026-12-24T12:00:00Z"}}
+        """
+
+    func testDelayedUnauthorizedCannotRetryAsTheNextLogin() async throws {
+        for path in ["/functions/v1/delete-account", "/rest/v1/iois"] {
+            let recorder = Recorder()
+            let sent = AsyncStream<Void>.makeStream()
+            let resume = AsyncStream<Void>.makeStream()
+            recorder.answer(path, status: 401, body: "{}")
+            let backend = SupabaseBackend(url: URL(string: "https://project.example.com")!,
+                                          publishableKey: "test", storage: MemoryStorage()) { request in
+                let response = recorder.fetch(request)
+                if request.url?.path == path {
+                    sent.continuation.finish()
+                    for await _ in resume.stream {}
+                }
+                return response
+            }
+            _ = try await backend.verify(email: "ana@example.com", code: "123456")
+            let call = Task {
+                if path == "/rest/v1/iois" { try await backend.upsert(queued) }
+                else { try await backend.deleteAccount() }
+            }
+            for await _ in sent.stream {}
+            try await backend.signOut()
+            recorder.answer("/auth/v1/verify", status: 200, body: Self.nextSession)
+            recorder.answer("/auth/v1/token", status: 200, body: Self.nextSession)
+            let next = try await backend.verify(email: "bob@example.com", code: "123456")
+            XCTAssertEqual(next, other)
+            resume.continuation.finish()
+            let error = await thrown { try await call.value }
+            XCTAssertNotNil(error)
+            XCTAssertFalse(recorder.requests.contains { $0.url?.path == "/auth/v1/token" })
+            XCTAssertEqual(recorder.requests.filter { $0.url?.path == path }.count, 1)
+        }
+    }
+
+    func testRenewalMustReturnTheOriginalUser() async throws {
+        let recorder = Recorder()
+        let (backend, _) = try await signedIn(recorder)
+        let path = "/functions/v1/delete-account"
+        recorder.answer(path, status: 401, body: "{}")
+        recorder.answer("/auth/v1/token", status: 200, body: Self.nextSession)
+        let error = await thrown { try await backend.deleteAccount() }
+        XCTAssertNotNil(error)
+        XCTAssertEqual(recorder.requests.filter { $0.url?.path == path }.count, 1)
+    }
+
     /// The phone's clock is slow, so only the server knows the token has expired.
     func testARefusedTokenIsRenewedOnce() async throws {
         let renewed = Flag()
