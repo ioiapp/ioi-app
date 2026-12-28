@@ -260,7 +260,7 @@ private struct DoneStep: View {
                 if entry.approached == .yes { Heading("Said hello") }
             }
             .accessibilityElement(children: .combine)
-            score(count)
+            if !model.sync.saveFailed { score(count) }
             DayLine(marks: marks(day, filled: entry.approached == .yes && count > 1, landed: landed || still),
                     axis: true, label: dayName(day, today: model.today), highlight: entry.mark.time)
                 .padding(.vertical, 24)
