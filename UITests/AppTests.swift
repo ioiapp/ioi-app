@@ -132,6 +132,13 @@ final class AppTests: XCTestCase {
         add(attachment)
     }
 
+    /// The top of a screen, then what large text pushed below it.
+    private func shots(_ name: String) {
+        shot(name)
+        app.swipeUp()
+        shot("\(name)-scrolled")
+    }
+
     /// Waits until a screen that is sliding in has stopped, so a picture isn't taken halfway.
     private func settle(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         see(element, file: file, line: line)
@@ -177,18 +184,20 @@ final class AppTests: XCTestCase {
         seeAnswersWithoutScrolling()
         shot("logged")
         tap("Yes, I did")
-        see(text("Did you get their contact?"))
+        settle(text("Did you get their contact?"))
         shot("followup-contact-question")
         tap("Yes")
         see(starting("Stays on this iPhone"))
         type("sam.example", into: "contactField")
         shot("followup-contact")
         app.textFields["contactField"].typeText("\n")
-        see(text("Selfie for the recap?"))
+        settle(text("Selfie for the recap?"))
         shot("followup-selfie")
         tap("Take selfie")
         see(text("It's on your day"))
         XCTAssertFalse(tonightButton.exists, "it is too late to ask for tonight's note")
+        // The mark lands and the points climb once the screen is in.
+        settle(text("It's on your day"))
         shot("followup-done")
         tap("Done")
         see(app.buttons["entry"])
@@ -233,7 +242,7 @@ final class AppTests: XCTestCase {
         tap("Today")
         tap(app.buttons["entry"].firstMatch)
         tap("Edit contact")
-        see(text("Save it for yourself"))
+        settle(text("Save it for yourself"))
         shot("contact-edit")
         tap("Save on this iPhone")
         skipSelfie()
@@ -437,7 +446,7 @@ final class AppTests: XCTestCase {
         // The second tap must not cover the new entry with "Already logged".
         see(app.buttons["Add IOI"])
         app.buttons["Add IOI"].doubleTap()
-        see(text("Did you approach?"))
+        settle(text("Did you approach?"))
         XCTAssertFalse(text("Already logged").exists)
         shot("followup-approach")
         tap("Skip")
@@ -751,6 +760,23 @@ final class AppTests: XCTestCase {
         see(app.buttons["Play yesterday"])
     }
 
+    /// Nothing is tapped or pictured once the system's sheet is up: from then on iOS 26 may never call the
+    /// app idle, which would stall the test. So it stands alone, and the next launch clears the sheet away.
+    func testShareOpensTheSystemSheet() {
+        launch("friends")
+        tap("Play your day")
+        see(starting("Recap:"))
+        skipFilm()
+        // Its names differ between versions of iOS, so any one of these will do.
+        let sheet = app.descendants(matching: .any).matching(NSPredicate(format: """
+            identifier IN {'ActivityListView', 'UIActivityContentView', 'header.closeButton'} OR label == 'Copy'
+            """)).firstMatch
+        XCTAssertFalse(sheet.exists, "none of these may be on the recap itself")
+        tap("Share")
+        // The video takes about 15 s to make there, and the sheet has been seen to need over 30 s more.
+        XCTAssertTrue(sheet.waitForExistence(timeout: 120), "no share sheet after making the recap")
+    }
+
     func testDeniedCamera() {
         launch("fresh", ["-camera", "denied", "-demoFault", "beforeEvening"])
         tap("Log an IOI")
@@ -804,7 +830,7 @@ final class AppTests: XCTestCase {
         see(app.buttons["I like them"])
         shot("walkby-on")
         tap("I like them")
-        see(text("You both pressed"))
+        settle(text("You both pressed"))
         see(starting("Practice person."))
         XCTAssertFalse(app.buttons["Log it as an IOI"].exists, "the practice person is not an IOI")
         shot("walkby-match")
@@ -828,7 +854,7 @@ final class AppTests: XCTestCase {
         tap("practice")
         // Switches on and presses in one.
         tap("I like them")
-        see(text("You both pressed"))
+        settle(text("You both pressed"))
         see(app.buttons["Don't mark it"])
         shot("mutual-compare")
         tap("Same on both")
@@ -1060,8 +1086,12 @@ final class AppTests: XCTestCase {
         tap("Yes, I did")
         settle(text("Did you get their contact?"))
         shot("large-contact-question")
-        tap("No")
-        see(text("Selfie for the recap?"))
+        tap("Yes")
+        settle(text("Save it for yourself"))
+        shots("large-contact")
+        tap("Skip")
+        settle(text("Selfie for the recap?"))
+        shot("large-selfie")
         tap("Skip")
         settle(text("It's on your day"))
         shot("large-done")
@@ -1072,29 +1102,75 @@ final class AppTests: XCTestCase {
         see(app.buttons["Post to friends"])
         shot("large-recap-end")
         tap("Close")
+        tap("Add an earlier one")
+        settle(text("Add an earlier one"))
+        shots("large-backdate")
+        tap("Cancel")
         // The board's heading reads the same as its tab, so its own control marks it.
         for (tab, landmark) in [("Friends", text("Your friends")), ("Board", app.buttons["This week"]),
                                 ("You", text("You"))] {
             tap(tab)
-            see(landmark)
-            shot("large-\(tab.lowercased())")
-            app.swipeUp()
-            shot("large-\(tab.lowercased())-scrolled")
+            // The tabs cross-fade.
+            settle(landmark)
+            shots("large-\(tab.lowercased())")
         }
-        // A new account has no friend, so the card's large text is checked on the seeded one.
+        open("Delete account")
+        settle(text("Delete your account?"))
+        shots("large-delete-account")
+
+        // A new account has no requests or cards, so those are pictured on the seeded one.
         launch("friends", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         tap("Friends")
+        tap("1 friend request")
+        settle(text("Friend requests"))
+        shots("large-requests")
+        tap("Close")
+        gone(text("Friend requests"))
+        tap("Invite")
+        settle(app.staticTexts["inviteCode"])
+        shots("large-invite")
+        tap("Close")
+        gone(app.staticTexts["inviteCode"])
+        tap(more("Sam"))
+        settle(app.buttons["Block Sam"])
+        shots("large-safety-sheet")
+        tap("Cancel")
+        gone(app.buttons["Block Sam"])
         tap("Riley, Something to do this week")
         see(app.buttons["I did this"])
-        shot("large-card")
-        app.swipeUp()
-        shot("large-card-scrolled")
+        shots("large-card")
+
+        launch("signedOut", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        settle(app.buttons["Set up IOI"])
+        shots("large-onboarding-intro")
+        tap("Set up IOI")
+        settle(text("When were you born?"))
+        shot("large-onboarding-birth")
+        // The latest year that is old enough on the demo's clock: the menu is long at this size.
+        enterBirthDate(year: "2012")
+        settle(text("Before you join"))
+        shots("large-onboarding-consent")
+        tap("agree")
+        tap("Continue")
+        settle(app.textFields["emailField"])
+        shot("large-onboarding-email")
     }
 
     /// Capped on purpose: figures and 44 pt headings that are already far larger than any other text,
     /// and the tab bar, which shows the large content viewer instead.
     private func audit(_ screen: String) throws {
+        // List every issue, not only the first. A screen that never comes still stops the test.
+        continueAfterFailure = true
+        defer { continueAfterFailure = false }
         let tabs = ["Today", "Friends", "Board", "You"]
+        // The 44 pt headings, which `Heading` stops at the second accessibility size. Named one by one,
+        // because on a single line they are under the 60 pt below, and two are longer than its 24 letters.
+        let headings = ["Did you approach?", "Did you get their contact?", "Save it for yourself",
+                        "Selfie for the recap?", "Said hello", "When were you born?", "Before you join",
+                        "What's your email?", "What should friends call you?", "Friend requests", "Delete your account?"]
+        // These do grow (see large-recap-end), but by swapping a row for a column, which the audit
+        // reads as text that doesn't scale.
+        let swapped = screen == "Recap end" ? ["Replay", "Close"] : []
         // A row under the tab bar is measured against the bar, not its own background.
         let bar = app.buttons["Today"]
         let edge = bar.exists ? bar.frame.minY : .infinity
@@ -1108,14 +1184,12 @@ final class AppTests: XCTestCase {
             guard issue.auditType == .dynamicType, let element = issue.element else { return false }
             // Big figures and headings. A tall paragraph is not one of them.
             return element.frame.height >= 60 && element.label.count <= 24
-                || Int(element.label) != nil || (tabs + ["Did you approach?"]).contains(element.label)
+                || Int(element.label) != nil || (tabs + headings + swapped).contains(element.label)
         }
     }
 
     func testAccessibilityAudit() throws {
         launch("friends")
-        // List every issue, not only the first.
-        continueAfterFailure = true
         see(app.buttons["Log an IOI"])
         try audit("Today")
         // Wait for each tab's own content, so the audit never reads the cross-fade from the one before.
@@ -1126,7 +1200,24 @@ final class AppTests: XCTestCase {
             see(landmark.firstMatch)
             try audit(tab)
         }
+        open("Delete account")
+        see(app.buttons["Delete everything"])
+        try audit("Delete account")
+        tap("Keep my account")
+        gone(app.buttons["Delete everything"])
         tap("Friends")
+        tap("1 friend request")
+        see(app.buttons["Accept"])
+        try audit("Requests")
+        tap("Close")
+        gone(app.buttons["Accept"])
+        tap(more("Sam"))
+        see(app.buttons["Block Sam"])
+        // To full height, for the same reason as the card below.
+        app.swipeUp()
+        try audit("Safety sheet")
+        tap("Cancel")
+        gone(app.buttons["Block Sam"])
         tap("Riley, Something to do this week")
         see(app.buttons["I did this"])
         // The system draws a half-height sheet slightly smaller, and the audit reads that as clipped text.
@@ -1137,5 +1228,59 @@ final class AppTests: XCTestCase {
         tap("Log an IOI")
         see(text("IOI logged, just now"))
         try audit("Logged")
+    }
+
+    /// The first day of a new account, in one launch. Fields are looked at empty, where the grey prompt shows.
+    /// The code step is left out: its number pad has no key that puts it away, and it would cover the buttons.
+    func testAccessibilityAuditOfTheFirstDay() throws {
+        launch("signedOut")
+        see(app.buttons["Set up IOI"])
+        try audit("Intro")
+        tap("Set up IOI")
+        see(text("When were you born?"))
+        try audit("Birth date")
+        enterBirthDate(year: "2010")
+        see(text("Before you join"))
+        try audit("Consent")
+        tap("agree")
+        tap("Continue")
+        // Return in an empty field only puts the keyboard away.
+        type("\n", into: "emailField")
+        try audit("Email")
+        type("new@example.com", into: "emailField")
+        tap("Send code")
+        type("123456", into: "codeField")
+        type("\n", into: "nameField")
+        try audit("Name")
+        type("newname", into: "nameField")
+        tap("Finish setup")
+
+        tap("Log an IOI")
+        tap("Yes, I did")
+        see(text("Did you get their contact?"))
+        try audit("Contact question")
+        tap("Yes")
+        see(text("Save it for yourself"))
+        try audit("Contact")
+        tap("Skip")
+        see(text("Selfie for the recap?"))
+        try audit("Selfie")
+        tap("Skip")
+        see(text("It's on your day"))
+        try audit("Done")
+        tap("Done")
+        tap(app.buttons["entry"].firstMatch)
+        see(app.buttons["Delete entry"])
+        try audit("Entry detail")
+        tap("Change approach answer")
+        see(app.buttons["Not this time"])
+        try audit("Approach question")
+        tap("Close")
+        tap("Play your day")
+        see(starting("Recap:"))
+        skipFilm()
+        // Nobody to post to yet, so Share is the main button.
+        see(app.buttons["Replay"])
+        try audit("Recap end")
     }
 }
