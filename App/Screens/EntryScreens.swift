@@ -152,15 +152,10 @@ private struct LoggedScreen: View {
                     .padding(.top, tight ? 0 : 32)
                     .padding(.bottom, -24)
                 Heading(model.sync.saveFailed ? "Not saved yet" : "IOI logged, just now", font: .title)
-                if !model.sync.saveFailed { Muted("+1 point") }
+                if !model.sync.saveFailed { scored }
                 if model.sync.saveFailed {
                     Notice(title: "Couldn't save", detail: "Free some space on this iPhone, then open the app again.")
                 }
-                #if WALK_BY
-                if model.isAdult {
-                    Button("Was it mutual?") { go(.walkBy(id)) }.buttonStyle(.app(.secondary, compact: true))
-                }
-                #endif
                 if !tight {
                     // The entry's own day: at 04:00 today starts again without it.
                     let day = model.day(of: entry)
@@ -208,6 +203,22 @@ private struct LoggedScreen: View {
             }
         } else {
             Color.base.ignoresSafeArea().onAppear(perform: close)
+        }
+    }
+
+    private var scored: some View {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Muted("+1 point")
+            #if WALK_BY
+            if model.isAdult {
+                if !textSize.isAccessibilitySize { Spacer() }
+                Button("Was it mutual?") { go(.walkBy(id)) }.buttonStyle(.app(.secondary, compact: true))
+                    // Beside the points and into the gaps around them: a row of its own pushes Skip off a small phone.
+                    .padding(.vertical, textSize.isAccessibilitySize ? 0 : -12)
+            }
+            #endif
         }
     }
 }
