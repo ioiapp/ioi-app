@@ -141,11 +141,7 @@ struct RecapCover: View {
                 message = "Couldn't save that, so it isn't posted yet. Free up some space and try again."
                 return
             }
-            // Taken back while it was being sent: that has its own message.
-            guard model.isSharing(day: day) else { return }
-            let ids = Set(model.entries.filter { model.day(of: $0) == day }.map(\.id))
-            message = Self.postedMessage(day: ids, refused: model.sync.refused, waiting: model.sync.waiting,
-                                         unsaved: model.sync.saveFailed, early: model.early)
+            if let text = Self.postedMessage(model, day: day) { message = text }
         }
     }
 
@@ -160,6 +156,14 @@ struct RecapCover: View {
         case .waiting: "Not hidden yet. Friends can still see it until this iPhone can connect."
         case .unsaved: "Couldn't save that, so friends can still see it. Free up some space and try again."
         }
+    }
+
+    /// Nil when it was taken back while it was being sent: that has its own message.
+    static func postedMessage(_ model: AppModel, day: Int) -> String? {
+        let ids = Set(model.entries.filter { model.day(of: $0) == day }.map(\.id))
+        guard model.isSharing(day: day) || !ids.isDisjoint(with: model.notPosted) else { return nil }
+        return postedMessage(day: ids, refused: model.sync.refused + model.notPosted, waiting: model.sync.waiting,
+                             unsaved: model.sync.saveFailed, early: model.early)
     }
 
     /// What to say after posting. A refused entry has left `waiting`, so both are looked at.

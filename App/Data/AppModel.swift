@@ -52,6 +52,8 @@ final class AppModel {
     private var lastSynced: Int?
     /// Waiting because the server called them too early, so it doesn't have them at all.
     private(set) var early: Set<IOIID> = []
+    /// The latest Post of these got an answer, and they are not posted. Other things may still be true of them.
+    private(set) var notPosted: Set<IOIID> = []
 
     private(set) var requests: [Profile] = []
     private(set) var blocked: [Profile] = []
@@ -451,6 +453,7 @@ final class AppModel {
                 let id = state.entries[i].id
                 if state.refused.contains(id) { state.dirty.insert(id) }
                 state.queuePost(id, operation: device.makeID())
+                notPosted.remove(id)
             }
             state.unposting?.remove(day)
         }
@@ -489,6 +492,7 @@ final class AppModel {
             state = before
             return .unsaved
         }
+        notPosted.subtract(Self.entries(entries, on: day).map(\.id))
         await upload()
         // Also when a send already under way was joined: it had looked before this was asked.
         if me == user, state.unposting?.contains(day) == true { await upload() }
@@ -1326,6 +1330,7 @@ final class AppModel {
                 guard state.postKeys?[entry.id] == post else { continue }
                 state.postKeys?[entry.id] = nil
                 state.entries[i].posted = visible && !refused
+                if !state.entries[i].posted { notPosted.insert(entry.id) }
             } else {
                 // Edited while it was being sent: it stays queued.
                 guard state.entries[i].shared?.approached == entry.shared?.approached else { continue }

@@ -1,3 +1,4 @@
+import IOIBackend
 import IOICore
 import IOIWire
 import XCTest
@@ -22,6 +23,34 @@ final class ScreenLogicTests: XCTestCase {
         XCTAssertEqual(message(refused: [one, two]), "Couldn't post it. It stays on this iPhone.")
         XCTAssertEqual(RecapCover.postedMessage(day: [one, two], refused: [], waiting: [one], unsaved: true),
                        "Couldn't save that, so it isn't posted yet. Free up some space and try again.")
+    }
+
+    func testAPostTheServerDoesNotDoIsNotCalledPosted() async throws {
+        let device = StubDevice()
+        let model = AppModel(backend: FakeBackend(server: FakeServer(now: { device.time })), disk: MemoryDisk(),
+                             coder: testCoder(), device: device)
+        await model.start()
+        try await model.sendCode(email: "alice@example.com", creating: true)
+        try await model.verify(email: "alice@example.com", code: FakeServer.code)
+        try await model.createProfile(name: "alice", birthDate: "2000-01-01", systemBand: nil)
+        _ = model.log()
+        let day = model.today
+        for _ in 0..<20 {
+            await model.postDay(day)
+            XCTAssertEqual(RecapCover.postedMessage(model, day: day), "Posted to friends")
+            _ = await model.unpostDay(day)
+            XCTAssertNil(RecapCover.postedMessage(model, day: day))
+        }
+        await model.postDay(day)
+        XCTAssertFalse(model.isSharing(day: day))
+        XCTAssertEqual(RecapCover.postedMessage(model, day: day), "Couldn't post it. It stays on this iPhone.")
+        device.time += 60
+        _ = model.log()
+        await model.postDay(day)
+        XCTAssertEqual(RecapCover.postedMessage(model, day: day), "Some of it couldn't be posted.")
+        // Taken back, there is nothing left to say about the Post.
+        _ = await model.unpostDay(day)
+        XCTAssertNil(RecapCover.postedMessage(model, day: day))
     }
 
     func testMarksAtTheSameSecondAreDrawnOnce() {

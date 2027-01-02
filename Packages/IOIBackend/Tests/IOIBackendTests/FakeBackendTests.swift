@@ -95,6 +95,21 @@ final class FakeBackendTests: XCTestCase {
         XCTAssertTrue(second)
     }
 
+    func testPastTwentyPostsAnEntryStaysAsItIs() async throws {
+        let world = World()
+        let (a, _) = try await world.user("ana")
+        let entry = ioi("a1", posted: false)
+        try await a.upsert(entry)
+        for tap in 1...20 { _ = try await a.post(entry.id, operation: "tap-\(tap)") }
+        let shown = try await a.post(entry.id, operation: "tap-21")
+        XCTAssertTrue(shown)
+        try await a.unpost(entry.id)
+        let after = try await a.post(entry.id, operation: "tap-22")
+        XCTAssertFalse(after)
+        let mine = try await a.myEntries(fromDay: 0)
+        XCTAssertEqual(mine, [entry])
+    }
+
     func testAnswerEditsPreserveServerPostedState() async throws {
         let world = World()
         let (backend, _) = try await world.user("ana")

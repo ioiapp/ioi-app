@@ -286,7 +286,10 @@ public actor FakeServer {
     func post(_ me: UserID, _ id: IOIID, operation: String) throws -> Bool {
         try check(me)
         guard let row = rows[id], row.owner == me else { throw BackendError.rejected }
-        guard posts[id, default: []].insert(operation).inserted else { return row.entry.posted }
+        // As in the database: 20 taps per entry, and after that it stays as it is.
+        let done = posts[id] ?? []
+        guard !done.contains(operation), done.count < 20 else { return row.entry.posted }
+        posts[id] = done.union([operation])
         setPosted(true, on: row.entry, owner: me)
         return true
     }
