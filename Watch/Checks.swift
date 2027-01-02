@@ -206,15 +206,22 @@ struct Checks {
         let day = dayNumber(at: t, utcOffset: 0)
         let fake = Fake()
         var disk = WatchState()
-        func phone(_ stamp: String, signedIn: Bool = true, times: [Int] = []) -> PhoneStatus {
+        var full = false
+        func phone(_ stamp: String?, signedIn: Bool? = true, times: [Int] = []) -> PhoneStatus {
             PhoneStatus(count: times.count, lastLoggedAt: times.max() ?? 0, day: day, times: times,
                         signedIn: signedIn, watchStamp: stamp)
         }
-        func launch(_ last: PhoneStatus) -> WatchLog {
+        func restart() -> WatchLog {
             fake.isReady = false
             fake.queued = []
+            return WatchLog(state: disk, transport: fake) { state in
+                if full { throw Full() }
+                disk = state
+            }
+        }
+        func launch(_ last: PhoneStatus) -> WatchLog {
             disk.phone = last
-            return WatchLog(state: disk, transport: fake) { disk = $0 }
+            return restart()
         }
         func add(_ log: inout WatchLog, _ id: String, _ at: Int) -> LogResult {
             log.log(id: id, at: at, now: at, utcOffset: 0, source: .watch)
@@ -253,6 +260,80 @@ struct Checks {
         linkUp(&log, phone("bob.2"))
         guard case .saved = add(&log, "e", t) else { return check(false, "and doesn't stop the next one") }
         check(true, "and doesn't stop the next one")
+
+        // Closed again before the link came up, and the phone away for days.
+        disk = WatchState()
+        log = launch(phone("alice.1"))
+        fake.isReady = true
+        _ = add(&log, "sent", t - 60)
+        log = restart()
+        _ = add(&log, "f", t)
+        check(disk.unsettled == [IOIID(raw: "f")], "the mark is saved with the entry")
+        log = restart()
+        _ = add(&log, "g", t + 86_400)
+        log = restart()
+        check(log.count(day: day) == 2 && log.count(day: day + 1) == 1, "waiting entries are counted days later")
+        check(log.undo(IOIID(raw: "g"), now: t + 86_405) && log.count(day: day + 1) == 0, "and can be undone after a restart")
+        _ = add(&log, "h", t + 3 * 86_400)
+        check(disk.pending.map(\.id.raw) == ["sent", "f", "g", "h"] && fake.queued.isEmpty, "none lost, none sent")
+        log = restart()
+        linkUp(&log, phone("bob.2"))
+        check(fake.queued.map(\.watchStamp) == ["alice.1", "bob.2", "bob.2", "bob.2"] && fake.queued[2].deleted,
+              "sent as the person signed in, after restarts too")
+        check(disk == log.state && disk.unsettled == nil, "stamp and mark saved together")
+
+        // No room when the person is settled.
+        func early() {
+            full = false
+            disk = WatchState()
+            log = launch(phone("alice.1"))
+            fake.isReady = true
+            _ = add(&log, "sent", t - 60)
+            log = restart()
+            _ = add(&log, "i", t)
+            full = true
+            linkUp(&log, phone("bob.2"))
+        }
+        func queued() -> [String] { fake.queued.map { "\($0.id.raw) \($0.watchStamp ?? "-")\($0.deleted ? " undone" : "")" } }
+        early()
+        check(queued() == ["sent alice.1"], "not sent while that can't be saved; older ones are")
+        check(log.count(day: day) == 1, "but counted as theirs")
+        log.flush()
+        check(queued() == ["sent alice.1"], "nor after a second failure")
+        log.receive(phone("carol.3"))
+        full = false
+        log.flush()
+        check(queued() == ["sent alice.1", "i bob.2"] && disk == log.state, "sent once saved, as whose it was")
+        early()
+        full = false
+        log.receive(phone("bob.2"))
+        check(queued() == ["sent alice.1", "i bob.2"], "the phone's next word is a chance too")
+        early()
+        check(!log.undo(IOIID(raw: "i"), now: t + 1) && queued() == ["sent alice.1"], "an undo that can't be saved sends nothing")
+        full = false
+        check(log.undo(IOIID(raw: "i"), now: t + 2) && queued() == ["sent alice.1", "i bob.2 undone"], "undone once there is room")
+        early()
+        full = false
+        log = restart()
+        linkUp(&log, phone("bob.2"))
+        check(queued() == ["sent alice.1", "i bob.2"], "closed after the failed write: settled again")
+
+        // The phone has restarted and can't read whose it is yet.
+        disk = WatchState()
+        log = launch(phone("alice.1"))
+        _ = add(&log, "j", t)
+        linkUp(&log, phone(nil, signedIn: nil))
+        check(fake.queued.isEmpty && log.count(day: day) == 1, "not sent while the phone isn't sure")
+        log.receive(phone("bob.2"))
+        check(queued() == ["j bob.2"], "sent when it is")
+        log.receive(phone("bob.2"))
+        check(fake.queued.count == 1, "and only then")
+
+        disk = WatchState()
+        log = launch(phone(nil, signedIn: nil))
+        _ = add(&log, "k", t)
+        linkUp(&log, phone(nil, signedIn: nil))
+        check(queued() == ["k -"], "an older phone that never says doesn't hold it")
     }
 
     /// Written out by hand as the build of 24 December 2026 saved it. Don't bring it up to date: a watch in the

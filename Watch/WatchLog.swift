@@ -21,6 +21,9 @@ struct WatchState: Codable, Equatable, Sendable {
     /// What was logged on this watch in the last two days.
     var recent: [Entry] = []
     var phone: PhoneStatus?
+    /// Those in `pending` logged before the link was up, until the phone has said whose they are. Not sent before.
+    /// Nil if none, and in files from before this was kept.
+    var unsettled: [IOIID]?
 }
 
 @MainActor
@@ -49,8 +52,8 @@ struct WatchLog {
     private(set) var state: WatchState
     private let save: (WatchState) throws -> Void
     private let transport: any Transport
-    /// Logged before the link was up, so before what the phone said while the app was closed had been read.
-    private var early: Set<IOIID> = []
+    /// Settled, but the write of that failed. Not sent before one succeeds, or a restart could send them as someone else's.
+    private var unsavedSettled: Set<IOIID> = []
 
     init(state: WatchState, transport: any Transport, save: @escaping (WatchState) throws -> Void) {
         self.state = state
@@ -145,8 +148,9 @@ struct WatchLog {
         next.recent.removeAll { now - $0.occurredAt > editWindow }
         next.recent.append(entry)
         next.pending.append(entry)
+        // What the phone said while the app was closed hasn't been read, and someone else may have signed in.
+        if !transport.isReady { next.unsettled = (next.unsettled ?? []) + [entry.id] }
         guard commit(next) else { return .notSaved }
-        if !transport.isReady { early.insert(entry.id) }
         return .saved(entry)
     }
 
@@ -163,11 +167,13 @@ struct WatchLog {
     }
 
     /// Sends whatever is unconfirmed. Safe to repeat: the phone merges by id.
-    /// Never called in answer to the phone, so an entry it can't save doesn't bounce back and forth.
-    func flush() {
+    /// Called in answer to the phone only when that settles an entry, so one it can't save doesn't bounce back and forth.
+    mutating func flush() {
         guard transport.isReady else { return }
+        if !unsavedSettled.isEmpty, (try? save(state)) != nil { unsavedSettled = [] }
         let queued = transport.queued
-        for entry in state.pending {
+        for entry in state.pending
+        where !unsavedSettled.contains(entry.id) && state.unsettled?.contains(entry.id) != true {
             if !queued.contains(where: { $0.id == entry.id && $0.deleted == entry.deleted }) {
                 transport.queue(entry)
             }
@@ -179,22 +185,36 @@ struct WatchLog {
     /// A saved key is the entry's id, with "!" added for an undo, so a confirmed original leaves its tombstone.
     mutating func receive(_ status: PhoneStatus? = nil, saved: [String] = []) {
         if var status {
+            let stamp = status.watchStamp
             // Unsaid while the phone isn't sure whose it is.
             if status.signedIn == nil {
                 status.signedIn = state.phone?.signedIn
-                status.watchStamp = status.watchStamp ?? state.phone?.watchStamp
+                status.watchStamp = stamp ?? state.phone?.watchStamp
             }
             state.phone = status
-            // Someone else may have signed in before these were logged. Nothing is sent until the link is up,
-            // so the phone hasn't seen the old stamp.
-            if !transport.isReady, refusal == nil, let stamp = status.watchStamp {
-                for i in state.recent.indices where early.contains(state.recent[i].id) { state.recent[i].watchStamp = stamp }
-                for i in state.pending.indices where early.contains(state.pending[i].id) { state.pending[i].watchStamp = stamp }
-            }
+            settle(stamp: stamp, signedOut: status.signedIn == false)
         }
         state.pending.removeAll { saved.contains($0.deleted ? "\($0.id.raw)!" : $0.id.raw) }
-        // If this write fails the entry is only sent again after a relaunch.
-        try? save(state)
+        // If this write fails, a confirmed entry is only sent again after a relaunch, and a settled one waits.
+        guard (try? save(state)) != nil, !unsavedSettled.isEmpty else { return }
+        unsavedSettled = []
+        flush()
+    }
+
+    /// Entries from before the link was up belong to whoever the phone now names, or stay as they are if nobody is
+    /// signed in. They wait on if it isn't sure, unless they have no stamp: then it may be one that never gives any.
+    private mutating func settle(stamp: String?, signedOut: Bool) {
+        guard let unsettled = state.unsettled else { return }
+        let settled = unsettled.filter { id in
+            signedOut || stamp != nil || state.pending.first { $0.id == id }?.watchStamp == nil
+        }
+        if !signedOut, let stamp {
+            for i in state.recent.indices where settled.contains(state.recent[i].id) { state.recent[i].watchStamp = stamp }
+            for i in state.pending.indices where settled.contains(state.pending[i].id) { state.pending[i].watchStamp = stamp }
+        }
+        let left = unsettled.filter { !settled.contains($0) }
+        state.unsettled = left.isEmpty ? nil : left
+        unsavedSettled.formUnion(settled)
     }
 
     private func isTooSoon(at: Int, utcOffset: Int) -> Bool {
@@ -208,6 +228,7 @@ struct WatchLog {
     private mutating func commit(_ next: WatchState) -> Bool {
         do { try save(next) } catch { return false }
         state = next
+        unsavedSettled = []
         flush()
         return true
     }
