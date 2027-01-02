@@ -1,6 +1,6 @@
 # Launch checklist, in order
 
-Any open box means do not submit. (lawyer) marks items for a lawyer. Nothing here is legal advice. Apple pages checked 2026-12-25.
+Any open box means do not submit. (lawyer) marks items for a lawyer. Nothing here is legal advice. Apple pages checked 2026-12-25, the age pages 2027-01-02.
 
 ## What only you can do, in order
 
@@ -17,11 +17,11 @@ Times are rough guesses for your own work, not waiting. "Phone" means it ends wi
 - [ ] 7. Fill in every placeholder in the [table below](#placeholders-all-of-them), except the two review ones (step 10) and the two page addresses (step 9). 30 minutes, free.
 - [ ] 8. Have a lawyer read the privacy policy, terms, teen consent, the "Age laws" list below, and whether entries are sensitive data (lawyer). Ask for a quote and a date first.
 - [ ] 9. Publish `store/site/`. GitHub Pages can't serve that folder from this repository, so make a new public repository, **Add file > Upload files** with everything inside `store/site/`, then **Settings > Pages > Deploy from a branch**, `main`, `/ (root)`, **Save** ([GitHub's steps](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)). First remove "Not on the App Store yet" from `index.html` (the notice and both description tags). Put the privacy and support addresses in `listing.md`. Afterwards, set `INVITE_PAGE` in `project.yml` to `https://…/invite.html`, and once there is a TestFlight or App Store link, put it in the "Get IOI" button in `store/site/invite.html` and upload that file again. 1 hour, free.
-- [ ] 10. Add the `SERVER_URL` and `SERVER_KEY` variables and switch on the age range (under "Still to build before submission" below). Run a build with **For the App Store** ticked ([guide, steps 6 and 7](../docs/testflight.md#6-press-the-button)) and install it. Then finish that list, including the [review sign-in](../supabase/README.md#app-review-account), which needs this build. Half a day, free.
-- [ ] 11. Test that build on a real iPhone and Apple Watch: sign up, age range (sandbox), log, camera, invite link, video export, report, block, delete account, review sign-in ([device checks](../docs/device-testing.md#4-test-what-simulators-cant-prove)). Deleting the test account, check it is gone from `auth.audit_log_entries`. Half a day.
+- [ ] 10. Add the `SERVER_URL` and `SERVER_KEY` variables and [switch on the age range](#switch-on-the-age-range). Run a build with **For the App Store** ticked ([guide, steps 6 and 7](../docs/testflight.md#6-press-the-button)) and install it. Then finish that list, including the [review sign-in](../supabase/README.md#app-review-account), which needs this build. Half a day, free.
+- [ ] 11. Test that build on a real iPhone and Apple Watch: sign up, [age range](#switch-on-the-age-range), log, camera, invite link, video export, report, block, delete account, review sign-in ([device checks](../docs/device-testing.md#4-test-what-simulators-cant-prove)). Deleting the test account, check it is gone from `auth.audit_log_entries`. Half a day.
 - [ ] 12. **Review.** In [App Store Connect](https://appstoreconnect.apple.com): under **Business** declare [trader status](https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/) (required even for US only). Paste `listing.md`, answer the privacy and age rating questions from `privacy-labels.md`, paste `review-notes.md` with the real review sign-in and your contact details, upload the images, set the price to free and the storefront to the US, pick your build under **Build**, then **Add for Review** and **Submit for Review** ([Apple's steps](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-app/)). 2 hours. Apple says [90% are reviewed within 48 hours](https://developer.apple.com/distribute/app-review/). A rejection means fixing and waiting again.
 - [ ] 13. Every day after launch: read reports and act within 24 hours.
-- [ ] 14. Later: before the first significant update or age rating change, check Apple's age assurance page for the update-consent steps. From April 2027 an app built with the iOS 27.1 SDK also needs [iPhone Duo screenshots](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications).
+- [ ] 14. Later: before the first significant update, age rating change, or change to the terms or privacy policy, ask the lawyer whether parents must agree again. That needs new code. Read [Apple's age page](https://developer.apple.com/support/age-assurance/) again in April 2027: Utah starts on 6 May and Louisiana on 1 July. From April 2027 an app built with the iOS 27.1 SDK also needs [iPhone Duo screenshots](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications).
 
 ## Done in the repository (not yet tried on a real device or hosted server)
 
@@ -35,8 +35,7 @@ Times are rough guesses for your own work, not waiting. "Phone" means it ends wi
 ## Still to build before submission
 
 - [ ] Retake every file in `store/screenshots/captures/` from the code you submit. On GitHub: **Actions > App > Run workflow**, tick **Also take the store pictures**. The `store-*.png` files are in the `screenshots-store` download and the two `watch-*.png` files in `screenshots-watch`. Then run `node store/screenshots/make.mjs` (needs Node 22 or later and Brave, or set `BROWSER` to the path of Chrome).
-- [ ] Declared Age Range entitlement in `project.yml`. Without it the age request fails silently. Steps: `docs/testflight.md`, "Apple's age range, before the App Store". Once it is in the build, add to `review-notes.md` after "The entered birth date sets the age group.": "On iOS 26 and later the app also asks for the Declared Age Range.", and delete "This build has no Declared Age Range entitlement." Needed before release: Texas and, from 1 January 2027, California accounts share age through it.
-- [x] Ask for the age range again at launch and at sign-in, where `isEligibleForAgeFeatures` says it is required. Still to do for Texas: parental consent, significant changes and revoked consent. See "Age laws" below.
+- [ ] Switch on the age range, next section. The code that asks is done. Until the switch is on, Apple never answers and the typed birth date decides.
 - [ ] Demo world out of the store build (2.1(a), 2.5.19). In place: a build with a server compiles out `App/Screens/Demo.swift`, CI looks for demo people in one, and a TestFlight run ticked **For the App Store** stops without a real server address and publishable key. Left: the fake server's code in `Packages/IOIBackend` may still be compiled in, unreachable.
 - [ ] Set up the review sign-in: "App Review account" in `supabase/README.md`. Apple [requires demo account details](https://developer.apple.com/app-store/review/guidelines/#app-completeness) (2.1(a)). Then fill the account, so the reviewer can try everything:
   1. Signed in as the review account, log 3 or 4 entries over two days (yesterday's through "Add an earlier one"), answer "Did you approach?" with yes on at least one, and post a day.
@@ -44,6 +43,20 @@ Times are rough guesses for your own work, not waiting. "Phone" means it ends wi
   3. From a third adult account, enter the review account's invite code and leave the request waiting.
   4. While in review, post again from all three every week. Friends shows only the last two weeks. After each round of review, put back anything the reviewer blocked, reported or deleted.
 - [ ] iPad: iPhone apps must also run there ([2.4.1](https://developer.apple.com/app-store/review/guidelines/#hardware-compatibility)). Once in iPad compatibility mode, try onboarding, the camera, the share sheet and the recap.
+
+## Switch on the age range
+
+Needed before release: California (since 1 January 2027) and Texas require the app to ask. It needs the paid Apple account, so not before step 3. About 1 hour.
+
+- [ ] At [Identifiers](https://developer.apple.com/account/resources/identifiers/list), open the app's ID (not the widget's or the watch's), tick **Declared Age Range**, save.
+- [ ] In `project.yml`, take the `# ` away before `com.apple.developer.declared-age-range: true`. Do this only after the tick, or signing may fail.
+- [ ] In `review-notes.md`, replace "This build has no Declared Age Range entitlement." with "On iOS 26 and later the app also asks for the Declared Age Range."
+- [ ] Run the build and check that it carries the entitlement ([guide](../docs/testflight.md#apples-age-range-before-the-app-store-needs-the-paid-account)).
+- [ ] On an iPhone with iOS 26.5 or later, pick each case under **Settings > Developer > Sandbox Apple Account > Manage > Age Assurance** ([Apple's steps](https://developer.apple.com/documentation/storekit/testing-age-assurance-in-sandbox)) and delete and reinstall the app in between:
+  - Under 13: "Not yet." Pick 18+ and open the app again: it lets you in.
+  - 16 - 17 with an adult birth date: sign-up is refused. With a birth date that makes you 16: it works.
+  - 18+ with a birth date that makes you 16: sign-up is refused.
+  - 18+ with an adult birth date: it works. Then pick 16 - 17 and reopen the app: "Friends are off".
 
 ## How a reviewer may read the app
 
@@ -53,21 +66,27 @@ Also possible: [5.1.1(v)](https://developer.apple.com/app-store/review/guideline
 
 ## Age laws where the store sells it (United States)
 
-Read 25 December 2026. Nothing here is legal advice.
+Read 2 January 2027. Nothing here is legal advice.
 
-Confirmed from official pages:
+| State | Since | What the app must do |
+|---|---|---|
+| [California](https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB1856) | 1 January 2027 | ask for the age range when downloaded and opened, treat it as the main sign of age, never ask people to change it |
+| [Texas](https://capitol.texas.gov/tlodocs/89R/billtext/html/SB02420F.htm) | 4 June 2026, appeal running | check the age group and a parent's consent through the store, use the answer only for that, then delete it |
+| [Alabama](https://alison.legislature.state.al.us/files/pdf/SearchableInstruments/2026RS/HB161-enr.pdf) | 1 January 2027, challenged in court | the same kind of check, using the lowest age known. Apple has paused its part, so there is nothing to ask yet |
+| Utah | 6 May 2027 | similar |
+| Louisiana | 1 July 2027 | similar |
 
-- Apple's [age assurance page](https://developer.apple.com/support/age-assurance/): where the law requires it, apps must check age through the Declared Age Range. Texas accounts made since 4 June 2026 share it now. California accounts made from 1 January 2027 will. Apple has paused Alabama. Utah and Louisiana are "coming soon". It also covers asking a parent again before a significant change, and apps stopping when a parent withdraws consent.
-- [Texas SB 2420](https://capitol.texas.gov/tlodocs/89R/billtext/html/SB02420F.htm): developers check the age category and parental consent through the store, give the store an age rating, tell it before significant changes to the terms or privacy policy, use the data only for that and delete it after the check.
-- [Utah HB 498](https://le.utah.gov/Session/2026/bills/enrolled/HB0498.xml): developer duties from 6 May 2027, and parents can sue.
-- [Louisiana R.S. 51:1773](https://legis.la.gov/legis/Law.aspx?d=1428945): developer duties from 1 July 2027.
+Apple sends the age group by itself only for accounts made since those dates, on iOS 27.3 (California) or 27.4 (Texas) and later ([Apple](https://developer.apple.com/support/age-assurance/)). Everyone else may say no, and then the birth date decides.
 
-For a lawyer (from news and law firm summaries, or not read):
+Ask the lawyer (step 8):
 
-- Whether the Texas law is still in force: courts let it take effect while the appeal goes on.
-- [California AB 1043](https://leginfo.legislature.ca.gov/faces/billNavClient.xhtml?bill_id=202520260AB1043), amended by AB 1856, from 1 January 2027: ask for the age signal and treat it as the main sign of age. The official text was not read.
-- Alabama HB 161: dated 1 January 2027 and challenged in court.
-- Other states' teen social media laws, and whether this app counts as social media under any of them.
+- California's official page could not be opened, only a copy of the final text. Check the wording.
+- Is the birth date enough when Apple gives no answer, or the iPhone is too old to?
+- Is it right to refuse a sign-up when the birth date and Apple's answer disagree?
+- Texas says to delete the answer after the check. The iPhone keeps a note of "under 14" or "under 18", also after the account is deleted, and the server keeps "doesn't match". Is that allowed? May the age group go to our host at all?
+- Is a parent's approval of the download in the App Store enough consent? Must we receive Apple's notice when a parent withdraws it? Apple already stops the app from opening. Receiving the notice needs new server code.
+- Can our terms be used against someone under 18 in Texas or Alabama?
+- Does this app count as social media under any state's law?
 
 ## Later: invite links that open the app directly
 
