@@ -20,6 +20,7 @@ Only a press that finds nobody counts toward the three an hour.
 |---|---|
 | On both: **Log an IOI**, **Was it mutual?**, then **I like them**. Compare, then **Same on both** | Nothing is on until **I like them**, which switches walk-by on and presses. Both show the same colour and word. On each, "Mutual" is under the entry on Today and on its own screen |
 | One logs and presses as above. The other only taps **Open walk-by**, **Switch on**, **I like them**, then **Log it as an IOI** and **Same on both** | Each iPhone marks its own entry |
+| Open walk-by without an entry and match, then tap **Log it as an IOI** twice, fast | It is logged once and **Same on both** still waits for its own tap |
 | The second person starts when half of the first one's countdown is gone | A match on both. Note how many seconds were left |
 | Tap **Don't mark it** on one | No "Mutual" on that iPhone. The other keeps its own answer |
 | Press on one and tap **Close** at once, then press on the other | No match on either |

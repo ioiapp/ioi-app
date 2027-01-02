@@ -62,6 +62,23 @@ struct WalkByScreen: View {
     }
 }
 
+/// New buttons come in where the last ones were, so a double tap must not press one of them too.
+private struct Settling<Shown: Equatable>: ViewModifier {
+    /// What decides which buttons are there.
+    let shown: Shown
+    @State private var settled: Shown?
+
+    func body(content: Content) -> some View {
+        content
+            .allowsHitTesting(settled == shown)
+            .task(id: shown) {
+                settled = nil
+                do { try await Task.sleep(for: .seconds(0.5)) } catch { return }
+                settled = shown
+            }
+    }
+}
+
 private struct PressPage: View {
     @Environment(AppModel.self) private var app
     let walk: WalkByModel
@@ -115,6 +132,8 @@ private struct PressPage: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if walk.isConfirmed {
                 main(engine)
+                    // Not the rest of the page: Close takes a press back, and must always work.
+                    .modifier(Settling(shown: [engine.isOn, opensSettings(engine)]))
                     .padding(.horizontal, 24)
                     .padding(.top, 12)
                     .padding(.bottom, 8)
@@ -124,8 +143,12 @@ private struct PressPage: View {
         }
     }
 
+    private func opensSettings(_ engine: Engine) -> Bool {
+        engine.isOn && walk.bluetoothRefused && !walk.practiceOn
+    }
+
     @ViewBuilder private func main(_ engine: Engine) -> some View {
-        if engine.isOn && walk.bluetoothRefused && !walk.practiceOn {
+        if opensSettings(engine) {
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
             }
@@ -237,6 +260,7 @@ private struct MatchPage: View {
         } footer: {
             footer
         }
+        .modifier(Settling(shown: found))
     }
 
     @ViewBuilder private var outcome: some View {
