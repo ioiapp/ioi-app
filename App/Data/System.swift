@@ -21,18 +21,30 @@ struct FileDisk: Disk {
         }
     }
 
+    /// Private files are made here and renamed into place. In tmp, so a leftover is never listed or backed up.
+    static let pending = URL.temporaryDirectory.appending(path: "writes")
+
+    /// A property so that a test can make it fail.
+    var exclude: (inout URL) throws -> Void = { file in
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try file.setResourceValues(values)
+    }
+
     func write(_ path: String, _ bytes: [UInt8], _ kind: FileKind) throws {
-        var file = url(path)
+        let file = url(path)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let protection: Data.WritingOptions = kind == .state || kind == .friends
             ? .completeFileProtectionUntilFirstUserAuthentication : .completeFileProtection
-        try Data(bytes).write(to: file, options: [.atomic, protection])
-        if kind != .state {
-            // An atomic write makes a new file, so this is set every time.
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try file.setResourceValues(values)
-        }
+        guard kind != .state else { return try Data(bytes).write(to: file, options: [.atomic, protection]) }
+        try FileManager.default.createDirectory(at: Self.pending, withIntermediateDirectories: true)
+        var new = Self.pending.appending(path: UUID().uuidString)
+        // Gone already once renamed.
+        defer { try? FileManager.default.removeItem(at: new) }
+        try Data(bytes).write(to: new, options: protection)
+        try exclude(&new)
+        // rename keeps the new file with all that was set on it. `replaceItemAt` carries over the old one's metadata.
+        guard rename(new.path, file.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 
     func remove(_ path: String) {
@@ -216,6 +228,8 @@ final class PhoneDevice: NSObject, Device, WCSessionDelegate, UNUserNotification
 extension AppModel {
     /// Build this once, at launch.
     static func live(backend: any Backend) -> AppModel {
+        // What a kill in the middle of a write left behind.
+        try? FileManager.default.removeItem(at: FileDisk.pending)
         let device = PhoneDevice()
         let model = AppModel(backend: backend, disk: FileDisk(root: .applicationSupportDirectory.appending(path: "data")),
                              coder: JSONCoder(), device: device, newInstallSignsOut: true)

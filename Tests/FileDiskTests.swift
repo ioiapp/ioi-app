@@ -22,4 +22,25 @@ final class FileDiskTests: XCTestCase {
         disk.remove("accounts")
         XCTAssertEqual(disk.list("accounts"), [])
     }
+
+    func testAFailedBackupExclusionLeavesTheOldFile() throws {
+        var disk = FileDisk(root: URL.temporaryDirectory.appending(path: UUID().uuidString))
+        try disk.write("local/mutual", [1], .sealed)
+        var made: [URL] = []
+        disk.exclude = { file in
+            made.append(file)
+            throw CocoaError(.fileWriteUnknown)
+        }
+        for kind in [FileKind.sealed, .contacts, .friends] {
+            XCTAssertThrowsError(try disk.write("local/mutual", [2], kind))
+            XCTAssertThrowsError(try disk.write("local/new", [2], kind))
+        }
+        XCTAssertEqual(try disk.read("local/mutual"), [1])
+        XCTAssertEqual(disk.list("local"), ["mutual"])
+        XCTAssertEqual(made.count, 6)
+        XCTAssertFalse(made.contains { FileManager.default.fileExists(atPath: $0.path) })
+        // A fresh URL: a used one keeps the values it has read.
+        let kept = URL(filePath: disk.root.appending(path: "local/mutual").path)
+        XCTAssertEqual(try kept.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
 }
