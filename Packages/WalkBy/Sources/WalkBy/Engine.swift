@@ -52,6 +52,8 @@ public struct Engine {
     var links: [Link] = []  // oldest first
     /// The latest press. Kept after it ends, so a check still in flight knows whom it was bound to.
     var press: Press?
+    /// The phone we confirmed a match to last, which may not have heard: its press would say yes again.
+    var confirmed: (tag: Data, at: Date)?
     var tag = Data()
     private var tagAt = Date.distantPast
     /// What the current `handle` call will return.
@@ -157,6 +159,8 @@ public struct Engine {
         guard isOn, abs(now.timeIntervalSince(tagAt)) >= tuning.tagLife else { return }
         closeLinks()
         newTag(at: now)
+        // Whoever confirmed a match to this press would not know us again and could match it twice.
+        if press?.unconfirmed == 1 { press?.unconfirmed = 2 }
     }
 
     private mutating func closeLinks() {

@@ -102,7 +102,7 @@ extension Engine {
             guard now.timeIntervalSince(links[i].rssiAt) <= tuning.rssiLife,
                   median(links[i].rssi) >= Double(tuning.nearRSSI) else { continue }
             do {
-                let mine = try choose(on: i)
+                let mine = try choose(on: i, at: now)
                 try send(Wire.Kind.offer, mine.x + Wire.halfHash(mine.half), on: i)
                 links[i].round = Round(started: now, said: mine.said, secret: mine.secret, half: mine.half)
                 links[i].nextRound = now.addingTimeInterval(tuning.beat)
@@ -187,7 +187,7 @@ extension Engine {
     }
 
     /// Our side of a round. Yes and no look alike: the decoy is made either way, and only the base differs.
-    private mutating func choose(on i: Int) throws -> (said: Press?, secret: PrivateKey, x: Data, half: Data) {
+    private mutating func choose(on i: Int, at now: Date) throws -> (said: Press?, secret: PrivateKey, x: Data, half: Data) {
         let secret = try privateKey()
         let decoy = try privateKey().publicKey.rawRepresentation
         let channel = links[i].channel!
@@ -197,7 +197,11 @@ extension Engine {
             && press?.isPractice == isPractice && practiceOn == isPractice
         // A peripheral sees the sign before it confirms, and could keep quiet to try for another one.
         // One lost packet is retried; after two the answer is no.
-        let say = yes && (press?.unconfirmed ?? 0) < 2
+        let canRetry = (press?.unconfirmed ?? 0) < 2
+        // Their press from our last match is still live if they never heard our confirmation. Until it can't be,
+        // a new press of ours must not match it again.
+        let isSpent = confirmed.map { $0.tag == channel.peerTag && abs(now.timeIntervalSince($0.at)) < checkSpan } ?? false
+        let say = yes && canRetry && !isSpent
         return (say ? press : nil, secret, try Wire.x25519(secret, say ? channel.yesBase : decoy), newHalf())
     }
 
@@ -218,7 +222,7 @@ extension Engine {
         let isCentral = links[i].id.isCentral
         switch (plain.first, body.count) {
         case (Wire.Kind.offer, 64) where !isCentral && links[i].round == nil:
-            let (said, secret, x, half) = try choose(on: i)
+            let (said, secret, x, half) = try choose(on: i, at: now)
             let z = try Wire.x25519(secret, Data(body.prefix(32)))
             links[i].round = Round(started: now, said: said, z: z, half: half, peerHalfHash: Data(body.suffix(32)))
             links[i].active = now
@@ -265,6 +269,7 @@ extension Engine {
             links[i].match = LinkMatch(press: yes, z: mine, half: round.half, peerHalfHash: peerHalfHash)
             // This side has seen everything, so it is sure. The central waits to hear that.
             try send(Wire.Kind.confirm, round.half, on: i)
+            confirmed = (links[i].channel!.peerTag, now)
             store(Wire.sign(mine, central: peerHalf, peripheral: round.half), press: yes, at: now)
 
         case (Wire.Kind.confirm, 32) where isCentral:

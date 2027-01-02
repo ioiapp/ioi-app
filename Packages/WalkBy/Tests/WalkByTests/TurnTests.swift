@@ -165,6 +165,57 @@ func aNewcomerMatchesALivePressWhenSilentLinksFillEveryPlace(central: Int) throw
     #expect(sim.matched(0, 1))
 }
 
+/// Phone 1, the central, presses 10 seconds after phone 0 and never hears that they matched. Ends when phone 0
+/// can press again, 9 seconds before phone 1's press is over.
+private func loseTheConfirmation(_ sim: Sim, isCut: Bool) {
+    sim.connect(1, 0)
+    sim.run(3)
+    sim.press(0)
+    sim.run(10)
+    sim.press(1)
+    let confirmation = sim.trace.count + 5
+    let arrived: [Data]? = isCut ? nil : []
+    sim.tamper = { number, data in number == confirmation ? arrived : [data] }
+    sim.run(51)
+    #expect(sim.shown(0).count == 1 && sim.shown(1).isEmpty)
+    #expect(sim.engines[0].pressUntil == nil && sim.engines[1].pressUntil != nil)
+}
+
+@Test(arguments: [true, false])
+func aPressThatMatchedUnheardIsNotMatchedAgain(isCut: Bool) throws {
+    func encounter(pressingAgain: Bool) throws -> Sim {
+        let sim = try Sim()
+        loseTheConfirmation(sim, isCut: isCut)
+        if pressingAgain { sim.press(0) }
+        sim.run(20)
+        return sim
+    }
+    let quiet = try encounter(pressingAgain: false)
+    let again = try encounter(pressingAgain: true)
+    #expect(again.shown(0).count == 1 && again.shown(1).isEmpty)
+    // The no looks like any other.
+    #expect(again.trace == quiet.trace)
+    // A new press on the other phone is a new yes.
+    again.press(1)
+    again.run(3)
+    #expect(again.shown(0).count == 2 && again.shown(1).count == 1)
+    #expect(again.shown(0).last == again.shown(1).last)
+}
+
+@Test func aNewTagDoesNotLetAPressMatchTwice() throws {
+    let sim = try Sim()
+    // Phone 0 switches on 100 seconds later, so that only phone 1's tag changes below, at 900 seconds.
+    sim.send(0, .setOn(false))
+    sim.run(100)
+    sim.send(0, .setOn(true))
+    sim.run(760)
+    loseTheConfirmation(sim, isCut: true)
+    #expect(sim.effects[1].closes == [2])
+    sim.press(0)
+    sim.run(20)
+    #expect(sim.shown(0).count == 1 && sim.shown(1).isEmpty)
+}
+
 /// A link is silent after 25 seconds without a check, and a matched one must not look like that.
 @Test func checksGoOnSoonAfterAMatch() throws {
     let sim = try Sim()
