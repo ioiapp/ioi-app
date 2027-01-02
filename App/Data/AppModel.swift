@@ -488,6 +488,12 @@ final class AppModel {
             if stamp != index.watchStamp {
                 // One this phone doesn't know was made by another iPhone, or before a damaged index: it names its account.
                 owner = index.switches?.first { $0.stamp == stamp }?.from ?? Self.account(inStamp: stamp)
+                // Erased here and not back since: a stamp another iPhone gave must not bring its folder back.
+                // The erased account's own stamp, kept in `switches`, is all there is to know it by.
+                if let user = owner, user != index.last, disk.list("accounts/\(user.raw)").isEmpty,
+                   index.switches?.contains(where: { $0.from == Self.nobody && Self.account(inStamp: $0.stamp ?? "") == user }) == true {
+                    owner = Self.nobody
+                }
             }
         } else {
             // From an older watch app: only the clock can tell.
