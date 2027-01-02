@@ -53,7 +53,7 @@ Needed before release: California (since 1 January 2027) and Texas require the a
 - [ ] In `review-notes.md`, replace "This build has no Declared Age Range entitlement." with "On iOS 26 and later the app also asks for the Declared Age Range."
 - [ ] Run the build and check that it carries the entitlement ([guide](../docs/testflight.md#apples-age-range-before-the-app-store-needs-the-paid-account)).
 - [ ] On an iPhone with iOS 26.5 or later, pick each case under **Settings > Developer > Sandbox Apple Account > Manage > Age Assurance** ([Apple's steps](https://developer.apple.com/documentation/storekit/testing-age-assurance-in-sandbox)) and delete and reinstall the app in between:
-  - Under 13: "Not yet." Pick 18+ and open the app again: it lets you in.
+  - Under 13: "Not yet." If that came right at first launch, pick 18+ and open the app again: it lets you in. If it came at the end of sign-up, it stays until you reinstall.
   - 16 - 17 with an adult birth date: sign-up is refused. With a birth date that makes you 16: it works.
   - 18+ with a birth date that makes you 16: sign-up is refused.
   - 18+ with an adult birth date: it works. Then pick 16 - 17 and reopen the app: "Friends are off".
