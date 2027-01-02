@@ -4,6 +4,9 @@
 #if WATCH_CHECKS
 import IOICore
 import IOIWire
+#if os(Linux)
+import Foundation
+#endif
 
 @MainActor
 private final class Fake: Transport {
@@ -131,6 +134,8 @@ struct Checks {
         refusals()
         dayLine()
         stamps()
+        coldLaunch()
+        savedFile()
         heart()
         print("\(total) checks, \(failures) failures")
     }
@@ -162,11 +167,12 @@ struct Checks {
         phone(signedIn: true)
         check(log.refusal == nil, "signed in again")
         fake.isReady = false
-        check(!log.mustWaitForPhone, "nothing to wait for when logging is allowed")
+        func mustWait() -> Bool { log.mustWaitForPhone(at: t + 600, utcOffset: 0) }
+        check(!mustWait(), "nothing to wait for when logging is allowed")
         phone(signedIn: false)
-        check(log.mustWaitForPhone, "a refusal waits until the link has been read")
+        check(mustWait(), "a refusal waits until the link has been read")
         fake.isReady = true
-        check(!log.mustWaitForPhone, "and stands once it has")
+        check(!mustWait(), "and stands once it has")
     }
 
     static func stamps() {
@@ -192,6 +198,74 @@ struct Checks {
         check(log.undo(IOIID(raw: "a"), now: t + 65) && log.state.pending.last?.watchStamp == "a.1", "an undo keeps its stamp")
         phone("b.2", saved: ["old", "a!", "b"])
         check(log.state.pending.isEmpty, "all confirmed")
+    }
+
+    /// Alice is the last the watch heard of. Bob signed in while its app was closed.
+    static func coldLaunch() {
+        let t = 1_798_146_840
+        let day = dayNumber(at: t, utcOffset: 0)
+        let fake = Fake()
+        var disk = WatchState()
+        func phone(_ stamp: String, signedIn: Bool = true, times: [Int] = []) -> PhoneStatus {
+            PhoneStatus(count: times.count, lastLoggedAt: times.max() ?? 0, day: day, times: times,
+                        signedIn: signedIn, watchStamp: stamp)
+        }
+        func launch(_ last: PhoneStatus) -> WatchLog {
+            fake.isReady = false
+            fake.queued = []
+            disk.phone = last
+            return WatchLog(state: disk, transport: fake) { disk = $0 }
+        }
+        func add(_ log: inout WatchLog, _ id: String, _ at: Int) -> LogResult {
+            log.log(id: id, at: at, now: at, utcOffset: 0, source: .watch)
+        }
+        func linkUp(_ log: inout WatchLog, _ status: PhoneStatus) {
+            log.receive(status)
+            fake.isReady = true
+            log.flush()
+        }
+
+        var log = launch(phone("alice.1"))
+        fake.isReady = true
+        _ = add(&log, "a", t)
+        log = launch(phone("alice.1"))
+        check(!log.mustWaitForPhone(at: t + 60, utcOffset: 0), "a tap that can be logged doesn't wait")
+        _ = add(&log, "b", t + 60)
+        _ = add(&log, "c", t + 120)
+        _ = log.undo(IOIID(raw: "c"), now: t + 121)
+        check(disk.pending.map(\.id.raw) == ["a", "b", "c"] && fake.queued.isEmpty, "saved, and not sent before the link is up")
+        linkUp(&log, phone("bob.2"))
+        check(fake.queued.map(\.watchStamp) == ["alice.1", "bob.2", "bob.2"], "sent as the person signed in, older ones untouched")
+        check(fake.queued.last?.deleted == true && disk == log.state, "an undo too, and saved that way")
+        check(log.count(day: day) == 1, "and counted as theirs")
+        log.receive(phone("carol.3"))
+        check(log.state.pending.map(\.watchStamp) == ["alice.1", "bob.2", "bob.2"], "a later change moves nothing")
+
+        disk = WatchState()
+        log = launch(phone("alice.1"))
+        _ = add(&log, "d", t)
+        linkUp(&log, phone("x", signedIn: false))
+        check(fake.queued.map(\.watchStamp) == ["alice.1"], "nobody signed in: left as it was")
+
+        disk = WatchState()
+        log = launch(phone("alice.1", times: (1...10).map { t - $0 * 60 }))
+        check(log.mustWaitForPhone(at: t, utcOffset: 0), "the last person's full day waits")
+        linkUp(&log, phone("bob.2"))
+        guard case .saved = add(&log, "e", t) else { return check(false, "and doesn't stop the next one") }
+        check(true, "and doesn't stop the next one")
+    }
+
+    /// Written out by hand as the build of 24 December 2026 saved it. Don't bring it up to date: a watch in the
+    /// field won't be. On Linux only, where CI runs this: the rest needs no Foundation.
+    static func savedFile() {
+        #if os(Linux)
+        let file = #"{"pending":[{"id":"w2","occurredAt":1798146840,"loggedAt":1798146840,"utcOffset":-18000,"source":"watch","approached":"unanswered","gotContact":"unanswered","posted":false,"deleted":true}],"recent":[{"id":"w1","occurredAt":1798146000,"loggedAt":1798146000,"utcOffset":-18000,"source":"watch","approached":"unanswered","gotContact":"unanswered","posted":false,"deleted":false},{"id":"w2","occurredAt":1798146840,"loggedAt":1798146840,"utcOffset":-18000,"source":"watch","approached":"unanswered","gotContact":"unanswered","posted":false,"deleted":true}],"phone":{"count":1,"lastLoggedAt":1798146000,"day":20811}}"#
+        let state = try? JSONDecoder().decode(WatchState.self, from: Data(file.utf8))
+        check(state?.pending.map(\.id.raw) == ["w2"] && state?.pending.first?.deleted == true, "an old file keeps its outbox")
+        check(state?.recent.map(\.id.raw) == ["w1", "w2"] && state?.phone?.count == 1, "and the rest")
+        let first = try? JSONDecoder().decode(WatchState.self, from: Data(#"{"pending":[],"recent":[]}"#.utf8))
+        check(first == WatchState(), "and one from before the phone was heard")
+        #endif
     }
 
     static func dayLine() {

@@ -49,6 +49,8 @@ struct WatchLog {
     private(set) var state: WatchState
     private let save: (WatchState) throws -> Void
     private let transport: any Transport
+    /// Logged before the link was up, so before what the phone said while the app was closed had been read.
+    private var early: Set<IOIID> = []
 
     init(state: WatchState, transport: any Transport, save: @escaping (WatchState) throws -> Void) {
         self.state = state
@@ -68,9 +70,18 @@ struct WatchLog {
         return phone.signedIn == false ? .signedOut : nil
     }
 
-    /// What the phone said while the app was closed is read only once the link is up, so a refusal before then
-    /// may be out of date.
-    var mustWaitForPhone: Bool { refusal != nil && !transport.isReady }
+    /// What the phone said while the app was closed is read only once the link is up, so a "no" before then
+    /// may be out of date, or about the last person. A "yes" doesn't wait: `receive` puts its stamp right.
+    func mustWaitForPhone(at: Int, utcOffset: Int) -> Bool {
+        !transport.isReady && objection(at: at, utcOffset: utcOffset) != nil
+    }
+
+    /// Why nothing can be logged at that time, or nil.
+    private func objection(at: Int, utcOffset: Int) -> LogResult? {
+        if let refusal { return .refused(refusal) }
+        if isTooSoon(at: at, utcOffset: utcOffset) { return .alreadyLogged }
+        return count(day: dayNumber(at: at, utcOffset: utcOffset)) >= dailyLimit ? .dayFull : nil
+    }
 
     func count(day: Int) -> Int {
         let today = entries(day: day)
@@ -127,9 +138,7 @@ struct WatchLog {
 
     /// Saved before this returns `.saved`, so a confirmation is never shown for an entry that could be lost.
     mutating func log(id: String, at: Int, now: Int, utcOffset: Int, source: Source) -> LogResult {
-        if let refusal { return .refused(refusal) }
-        if isTooSoon(at: at, utcOffset: utcOffset) { return .alreadyLogged }
-        if count(day: dayNumber(at: at, utcOffset: utcOffset)) >= dailyLimit { return .dayFull }
+        if let objection = objection(at: at, utcOffset: utcOffset) { return objection }
         let entry = Entry(id: IOIID(raw: id), occurredAt: at, loggedAt: now, utcOffset: utcOffset,
                           source: source, watchStamp: state.phone?.watchStamp)
         var next = state
@@ -137,6 +146,7 @@ struct WatchLog {
         next.recent.append(entry)
         next.pending.append(entry)
         guard commit(next) else { return .notSaved }
+        if !transport.isReady { early.insert(entry.id) }
         return .saved(entry)
     }
 
@@ -175,6 +185,12 @@ struct WatchLog {
                 status.watchStamp = status.watchStamp ?? state.phone?.watchStamp
             }
             state.phone = status
+            // Someone else may have signed in before these were logged. Nothing is sent until the link is up,
+            // so the phone hasn't seen the old stamp.
+            if !transport.isReady, refusal == nil, let stamp = status.watchStamp {
+                for i in state.recent.indices where early.contains(state.recent[i].id) { state.recent[i].watchStamp = stamp }
+                for i in state.pending.indices where early.contains(state.pending[i].id) { state.pending[i].watchStamp = stamp }
+            }
         }
         state.pending.removeAll { saved.contains($0.deleted ? "\($0.id.raw)!" : $0.id.raw) }
         // If this write fails the entry is only sent again after a relaunch.

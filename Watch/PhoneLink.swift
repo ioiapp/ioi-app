@@ -15,7 +15,8 @@ final class PhoneLink: NSObject, Transport, WCSessionDelegate {
         session.activate()
     }
 
-    var isReady: Bool { session.activationState == .activated }
+    /// Not the session's own state, which says so before what the phone last sent has been handed on.
+    private(set) var isReady = false
     var isReachable: Bool { session.isReachable }
     var queued: [Entry] { session.outstandingUserInfoTransfers.compactMap { Self.entry($0.userInfo) } }
 
@@ -50,8 +51,10 @@ final class PhoneLink: NSObject, Transport, WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState,
                              error: (any Error)?) {
         let status = Self.status(session.receivedApplicationContext)
+        let activated = activationState == .activated
         Task { @MainActor in
             if let (status, saved) = status { self.onStatus?(status, saved) }
+            self.isReady = activated
             self.onChange?()
         }
     }

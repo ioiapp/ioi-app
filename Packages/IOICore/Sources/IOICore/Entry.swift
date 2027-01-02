@@ -15,7 +15,7 @@ public struct Entry: Codable, Equatable, Sendable {
     public var selfieAt: Int?
     public var posted, deleted: Bool
     /// What the phone last gave the watch, to tell whose entry it is. Stays between the two.
-    public let watchStamp: String?
+    public var watchStamp: String?
 
     public init(id: IOIID, occurredAt: Int, loggedAt: Int, utcOffset: Int, source: Source,
                 approached: Answer = .unanswered, gotContact: Answer = .unanswered,

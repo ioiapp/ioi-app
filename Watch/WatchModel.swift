@@ -37,8 +37,8 @@ final class WatchModel {
     private var noticeShownAt = 0
     /// When Undo, "Not now", OK or Close last took its screen away.
     private var answeredAt: ContinuousClock.Instant?
-    /// A tap on the watch face, held until the link is up.
-    private var faceTapWaiting = false
+    /// A tap is held until the link is up.
+    private var tapWaiting = false
     private let transport: any Transport
 
     #if HEART_CATCH
@@ -73,7 +73,8 @@ final class WatchModel {
             synced = !arguments.contains("-firstLaunch")
             directory = URL.temporaryDirectory.appendingPathComponent("ui-test")
             if !arguments.contains("-keep") { try? FileManager.default.removeItem(at: directory) }
-            let phone = FakeTransport(reachable: !arguments.contains("-offline") && !arguments.contains("-lateLink"))
+            let phone = FakeTransport(reachable: !arguments.contains("-offline") && !arguments.contains("-lateLink"),
+                                      ready: !arguments.contains("-noLink"))
             if arguments.contains("-lateLink") { lateLink = phone }
             fake = phone
             if arguments.contains("-recentLog") { seeds = [fixed - 5] }
@@ -141,16 +142,33 @@ final class WatchModel {
     /// The watch face button logs in one tap. It saves here, in the app, and Undo is on the next screen.
     func open(_ url: URL) {
         guard url.host == "log" else { return home() }
-        if log.mustWaitForPhone { faceTapWaiting = true } else { record() }
+        tap()
+    }
+
+    private func tap() {
+        let at = clock()
+        guard log.mustWaitForPhone(at: at, utcOffset: offset(at)) else {
+            record()
+            return
+        }
+        if tapWaiting { return }
+        tapWaiting = true
+        Task {
+            await waitForPhone()
+            tapWaiting = false
+            record(at: at)
+        }
+    }
+
+    /// Until what the phone last said has been read, which needs no phone nearby. 2 s at most: well inside what
+    /// Siri allows, and after that the watch goes by what it knew.
+    func waitForPhone() async {
+        for _ in 0..<20 where !transport.isReady { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
     /// A tap on the watch face can launch the app and log before the link to the phone is up.
     private func linkChanged() {
         log.flush()
-        if faceTapWaiting && transport.isReady {
-            faceTapWaiting = false
-            record()
-        }
         if transport.isReachable, case .logged(let entry, false) = screen { screen = .logged(entry, synced: true) }
     }
 
@@ -200,7 +218,7 @@ final class WatchModel {
     /// The Log button. Home puts it where Undo, "Not now", OK and Close were, so a double tap on those must not log.
     func tapLog() {
         if let answeredAt, WatchLog.isSecondTap(after: answeredAt.duration(to: .now)) { return }
-        record()
+        tap()
     }
 
     /// `asked` is when the undo was first asked for, if that wasn't now.
@@ -366,11 +384,12 @@ extension Refusal {
 final class FakeTransport: Transport {
     var onSaved: (([String]) -> Void)?
     var isReachable: Bool
-    let isReady = true
+    let isReady: Bool
     var queued: [Entry] = []
 
-    init(reachable: Bool) {
+    init(reachable: Bool, ready: Bool) {
         isReachable = reachable
+        isReady = ready
     }
 
     func queue(_ entry: Entry) {

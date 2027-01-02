@@ -98,6 +98,12 @@ final class WatchTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["sync"].exists)
     }
 
+    /// A tap waits for what the phone said, but not for ever.
+    func testWatchFaceTapIsAnsweredWithoutALink() {
+        launch("-firstLaunch", "-noLink", fromFace: true)
+        expect("notice", "Open the iPhone app once to sync.")
+    }
+
     /// Both must show at the usual text size, not only where there is room to spare.
     func testWhatThePhoneSaidAboutAnEntry() {
         for (argument, words) in [("-uncounted", "Your iPhone didn't count it. Open IOI there."),
