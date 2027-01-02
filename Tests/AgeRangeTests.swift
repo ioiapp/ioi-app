@@ -1,4 +1,5 @@
 import IOIBackend
+import IOIWire
 import XCTest
 @testable import IOIApp
 
