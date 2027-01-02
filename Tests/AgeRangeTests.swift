@@ -55,6 +55,30 @@ final class AgeRangeTests: XCTestCase {
         try await signIn(model)
         await assertRefused(model, birthDate: "2010-01-01", .adult)
         XCTAssertFalse(model.isAdult)
+        await assertRefused(model, birthDate: "2010-01-01", nil)
+    }
+
+    func testAnAdultAnswerAtFirstLaunchOutlastsARelaunchAndADeletedAccount() async throws {
+        let device = StubDevice()
+        let disk = MemoryDisk()
+        let backend = FakeBackend(server: FakeServer(now: { device.time }))
+        func launch() async -> AppModel {
+            let model = AppModel(backend: backend, disk: disk, coder: testCoder(), device: device)
+            await model.start()
+            return model
+        }
+        var model = await launch()
+        await model.systemAnswered(.adult)
+        model = await launch()
+        try await signIn(model)
+        await assertRefused(model, birthDate: "2010-01-01", nil)
+        try await model.createProfile(name: "alice", birthDate: "2000-01-01", systemBand: nil)
+        try await model.deleteAccount()
+        model = await launch()
+        try await signIn(model)
+        await assertRefused(model, birthDate: "2010-01-01", nil)
+        // A new answer replaces it.
+        try await model.createProfile(name: "alice", birthDate: "2010-01-01", systemBand: .teen)
     }
 
     func testAnAnswerAtFirstLaunchHoldsSignUpUntilItChanges() async throws {

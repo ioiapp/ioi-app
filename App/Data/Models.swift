@@ -73,7 +73,7 @@ struct PhoneIndex: Codable {
     var underAgeAccount: Bool?
     /// The system's latest age range was under 14. Unlike `underAge`, a later answer lifts it.
     var ageHeld: Bool?
-    /// The system's latest age range was not an adult's.
+    /// Whether the system's latest age range was a minor's. nil until it has shared one.
     var systemMinor: Bool?
     /// The account whose birth date the system's age range disagrees with.
     var ageDisputed: UserID?

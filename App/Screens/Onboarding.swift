@@ -611,7 +611,7 @@ private struct NameStep: View {
 
 #if canImport(DeclaredAgeRange)
 /// Asks the system for an age range first. Without the entitlement, or when the person
-/// declines, the answer is nil and the birth date they entered decides.
+/// declines, the answer is nil: the last one shared counts, or else the birth date they entered.
 @available(iOS 26.0, *)
 private struct AgeRangeButton: View {
     @Environment(\.requestAgeRange) private var requestAgeRange

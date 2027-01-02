@@ -809,13 +809,22 @@ final class AppModel {
         }
     }
 
+    /// The system's latest answer, kept until it gives another. It is about whoever holds this iPhone, not one account.
+    private var rememberedBand: AgeBand? {
+        isAgeHeld ? .under14 : index.systemMinor.map { $0 ? .teen : .adult }
+    }
+
+    private func remember(_ band: AgeBand) {
+        index.ageHeld = band == .under14 ? true : nil
+        index.systemMinor = band != .adult
+        saveIndex()
+    }
+
     /// A range the system shared outside sign-up. A decline or an error never gets here, so changes nothing.
     func systemAnswered(_ band: AgeBand) async {
         // An unread index can't be saved, and would be overwritten.
         guard load() else { return }
-        index.ageHeld = band == .under14 ? true : nil
-        index.systemMinor = band == .adult ? nil : true
-        saveIndex()
+        remember(band)
         tellWatch()
         if isAgeHeld {
             for entry in entries where canEdit(entry) { device.removeNotification(entry.id) }
@@ -859,11 +868,8 @@ final class AppModel {
         if systemBand == .under14 { markUnderAge() }
         guard systemBand != .under14, checkBirthDate(birthDate) else { throw AccountError.underAge }
         // Kept, so that declining the next time doesn't take back an earlier answer.
-        if let systemBand {
-            index.systemMinor = systemBand == .adult ? nil : true
-            saveIndex()
-        }
-        let band = systemBand ?? (index.systemMinor == true ? .teen : nil)
+        if let systemBand { remember(systemBand) }
+        let band = rememberedBand
         let user = me
         let profile: Profile
         do {
