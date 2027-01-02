@@ -739,7 +739,11 @@ final class AppModel {
               !switching, !isAgeHeld, !Task.isCancelled, load() else { return }
         // Also one refused here, which is what the server says to a change of a deleted entry.
         let ids = Set(removed).subtracting(state.pending)
-        delete(entries.filter { ids.contains($0.id) }, upload: false)
+        let gone = entries.filter { ids.contains($0.id) }
+        guard !gone.isEmpty else { return }
+        delete(gone, upload: false)
+        // The scores fetched earlier still count them.
+        socialVersion += 1
     }
 
     private var hasFreshSocial: Bool {

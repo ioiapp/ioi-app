@@ -72,6 +72,23 @@ final class ReturnTests: XCTestCase {
         XCTAssertEqual(fetches(phone), 0)
     }
 
+    func testAnEntryDeletedOnAnotherPhoneIsFollowedByAFetchOnReturn() async throws {
+        let phone = AppDataTests.Phone()
+        let model = try await signedIn(phone)
+        guard case .logged(let entry) = model.log(),
+              case .logged(let kept) = model.log(at: phone.device.time - 60) else { return XCTFail("log") }
+        await model.refresh()
+        _ = fetches(phone)
+        // By another phone of the same account.
+        try await phone.backend.delete(entry.id)
+        await model.refresh(returning: true)
+        XCTAssertEqual(model.entries.map(\.id), [kept.id])
+        XCTAssertEqual(fetches(phone), 1)
+        // The server names it every time; it is only news once.
+        await model.refresh(returning: true)
+        XCTAssertEqual(fetches(phone), 0)
+    }
+
     func testAcceptingAndBlockingFetchAtOnce() async throws {
         let phone = AppDataTests.Phone()
         let model = try await signedIn(phone)
