@@ -4,7 +4,7 @@ Paste only when every line is true of your build (launch-checklist.md). Limit: 4
 
 ---
 
-IOI is a journal that helps shy people get used to saying a kind hello. A user notes that someone smiled or glanced at them (an "indicator of interest") and whether they approached, meaning said hello. It never asks who or where. It is not a dating app: no matching, discovery, messaging or location, and no pick-up lines or techniques. Points are only for the user's own actions, and what the other person says never changes them. Setup and rules say a look is not an invitation, a no ends it, under-18s don't approach adults and adults never approach under-18s.
+IOI is a journal that helps shy people get used to saying a kind hello. A user notes that someone smiled or glanced at them (an "indicator of interest") and whether they approached, meaning said hello. It never asks for a name or a place. It is not a dating app: no matching, discovery, messaging or location, and no pick-up lines or techniques. Points are only for the user's own actions, and what the other person says never changes them. Setup and rules say a look is not an invitation, a no ends it, under-18s don't approach adults and adults never approach under-18s.
 
 Ages: the app's minimum is 14. The store rating is 16+ by our choice. Date of birth is asked first. Under 14 cannot continue, which locks this install (reinstall to try another date). The entered birth date sets the age group. This build has no Declared Age Range entitlement. The server keeps 14-17 and 18+ apart.
 

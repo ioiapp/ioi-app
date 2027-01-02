@@ -35,7 +35,7 @@ WHO SEES WHAT
 • They see exact times only for days you post.
 • Not a dating app: no public profiles, no matching, no messages.
 • No ads, no tracking.
-• You can take back a posted day, and delete your entries and your account inside the app.
+• You can take back a day you just posted, and delete your entries and your account inside the app.
 
 HOUSE RULES
 A look or a smile is not an invitation. Say hello only where it is welcome. A no, or no reply, ends it. Under 18, do not approach adults. 18 or over, never approach anyone under 18. Never follow, pressure, record or name anyone.
