@@ -22,6 +22,8 @@ struct BoardScreen: View {
         return Page {
             Heading("Board")
             if model.sync.offline { Muted(model.offlineNote, font: .footnote) }
+            // Else everyone else has left the board without a word.
+            if model.isAgeDisputed { FriendsOffNotice() }
             Segments(options: [(false, "This week"), (true, "All time")], selection: $allTime)
             if model.sync.offline && (model.socialUpdatedAt == nil || rows.isEmpty) {
                 if rows.isEmpty { Muted("Scores show here when you're back online.").padding(.top, 16) }
@@ -55,7 +57,10 @@ struct BoardScreen: View {
             .padding(.top, alone || rows.first?.points == 0 ? 16 : 0)
             // No rule for scores that aren't there.
             if alone || !rows.isEmpty {
-                Muted(alone && !model.isAgeDisputed ? "Add a friend to compare weeks."
+                // Asking for a friend right after one was added reads as if nothing was sent.
+                let add = model.hasSentInvite ? "Request sent. Friends appear here once they accept."
+                    : "Add a friend to compare weeks."
+                Muted(alone && !model.isAgeDisputed ? add
                       : "1 point per IOI, 3 more if you approached." + (allTime ? "" : " Resets Monday."),
                       font: alone && !model.isAgeDisputed ? .body : .footnote)
                     .padding(.top, alone ? 12 : 0)

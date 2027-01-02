@@ -266,7 +266,7 @@ struct ExpectedScale: View {
             let value = model.awkwardness(entry.id)?.expected
             AwkwardScale(question: "Haven't gone over? How awkward would it be?",
                          detail: value == nil ? "Optional. 1 not at all, 5 very. Stays on this iPhone."
-                             : "Saved. Finish this from Today afterwards.",
+                             : "Saved. If you do go over, finish this from Today.",
                          value: value, name: "expected") {
                 if !model.guess(entry.id, expected: $0) && !model.canGuess(entry) { closed = true }
             }

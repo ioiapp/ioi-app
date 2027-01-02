@@ -369,6 +369,8 @@ private struct DetailScreen: View {
                     row("Selfie", entry.selfieFile == nil ? "None" : "Stays on this iPhone",
                         entry.selfieFile == nil ? "Add" : "Retake", editable ? { follow(.selfie) } : nil)
                 }
+                // Else the buttons are just missing.
+                if !editable { Muted("Answers lock after 48 hours.", font: .footnote).padding(.top, 4) }
                 // Here for someone who closed the logged screen and hasn't gone over yet.
                 ExpectedScale(entry: entry).padding(.top, 12)
                 SelfieImage(url: model.selfieURL(entry))

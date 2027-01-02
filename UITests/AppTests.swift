@@ -686,7 +686,7 @@ final class AppTests: XCTestCase {
         see(app.buttons["expected4"])
         shot("awkward-expected")
         tap("expected4")
-        see(starting("Saved. Finish this"))
+        see(starting("Saved. If you do go over"))
         shot("awkward-expected-saved")
         tap("Back")
         tap("Finish entry from 21:14")
@@ -716,6 +716,11 @@ final class AppTests: XCTestCase {
         see(containing("Expected 3.8, was 2.4"))
         app.swipeUp()
         shot("awkward-result")
+        // Six days old: why its answer has no button.
+        open("Your entries")
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fri 18 Dec")).firstMatch)
+        see(text("Answers lock after 48 hours."))
+        shot("entry-locked")
     }
 
     func testWeekCard() {
@@ -958,7 +963,7 @@ final class AppTests: XCTestCase {
         see(starting("You're offline"))
         tap("Friends")
         see(text("Couldn't load your friends"))
-        see(text("Check your connection. Your own logs are safe on this iPhone."))
+        see(text("Check your connection. Your own entries are safe on this iPhone."))
         XCTAssertFalse(text("Recaps from friends land here").exists)
         shot("friends-failed")
         tap("Try again")
@@ -1057,6 +1062,8 @@ final class AppTests: XCTestCase {
         see(text("Request sent. Friends appear here once they accept."))
         see(app.buttons["I have a code"])
         shot("invite-signup-waiting")
+        tap("Board")
+        see(text("Request sent. Friends appear here once they accept."))
     }
 
     func testUnderFourteenWithSignInIsStopped() {
@@ -1093,6 +1100,9 @@ final class AppTests: XCTestCase {
         XCTAssertFalse(app.buttons["Invite a friend"].exists)
         XCTAssertFalse(app.buttons["Invite"].exists)
         shot("age-disputed")
+        tap("Board")
+        see(containing("Friends are off"))
+        XCTAssertFalse(app.buttons["Invite a friend"].exists)
     }
 
     // MARK: - Accessibility

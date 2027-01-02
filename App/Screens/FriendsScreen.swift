@@ -41,15 +41,16 @@ struct FriendsScreen: View {
 
     private var page: some View {
         let feed = model.feed
-        // Until a first load there is nothing to call empty, and "offline" can clear for a moment mid-retry.
-        let loading = model.socialUpdatedAt == nil
-        let failed = loading && model.sync.offline
         // With friends off, nothing here offers to add one.
         let off = model.isAgeDisputed
+        // Until a first load there is nothing to call empty, and "offline" can clear for a moment mid-retry.
+        // Off is known already: a better connection would bring nobody back.
+        let loading = model.socialUpdatedAt == nil && !off
+        let failed = loading && model.sync.offline
         return Page(centred: loading || (feed.isEmpty && model.friends.isEmpty)) {
             if failed {
                 Heading("Couldn't load your friends", font: .title)
-                Muted("Check your connection. Your own logs are safe on this iPhone.")
+                Muted("Check your connection. Your own entries are safe on this iPhone.")
                 Button("Try again") { Task { await model.refresh() } }.buttonStyle(.app(.secondary))
             } else if loading {
                 ProgressView("Loading your friends").tint(.ink).frame(maxWidth: .infinity)
@@ -335,7 +336,7 @@ extension Reaction {
 struct FriendsOffNotice: View {
     var body: some View {
         Notice(title: "Friends are off",
-               detail: "Your iPhone's age range doesn't match your birth date. \(appName) checks again each time you open it. If something looks wrong, write to us under You > Contact. Your own logs are safe.")
+               detail: "Your iPhone's age range doesn't match your birth date. \(appName) checks again each time you open it. If something looks wrong, write to us under You > Contact. Your own entries are safe.")
     }
 }
 
