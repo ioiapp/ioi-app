@@ -422,10 +422,8 @@ final class AppModel {
             }
             state.hiding?.subtract(ids)
             for id in ids { state.postKeys?[id] = nil }
-            if upload {
-                state.dirty.formUnion(ids)
-                state.refused.subtract(ids)
-            }
+            state.refused.subtract(ids)
+            if upload { state.dirty.formUnion(ids) }
         }
         // Unsaved, the entries would be back after a relaunch. Keep their files until the next save.
         for entry in removed {
@@ -739,7 +737,8 @@ final class AppModel {
         guard let removed = try? await backend.myDeletedEntries(fromDay: first), !removed.isEmpty,
               await backend.currentUser() == user, me == user, sessionVersion == session,
               !switching, !isAgeHeld, !Task.isCancelled, load() else { return }
-        let ids = Set(removed).subtracting(state.pending).subtracting(state.refused)
+        // Also one refused here, which is what the server says to a change of a deleted entry.
+        let ids = Set(removed).subtracting(state.pending)
         delete(entries.filter { ids.contains($0.id) }, upload: false)
     }
 

@@ -776,6 +776,36 @@ final class AppDataTests: XCTestCase {
         XCTAssertTrue(again.entries.isEmpty)
     }
 
+    func testAPostRefusedBecauseAnotherPhoneDeletedTheEntryStillRemovesItAndItsPrivateData() async throws {
+        let phone = Phone()
+        let model = await phone.launch()
+        try await phone.signIn(model)
+        let id = logged(model.log())
+        XCTAssertTrue(model.answer(id, approached: .yes))
+        XCTAssertEqual(model.setContact(id, .instagram, "sam"), .saved)
+        XCTAssertTrue(model.setSelfie(id, jpeg: [1]))
+        await model.upload()
+        let other = try await second(phone)
+        other.delete(id)
+        await other.upload()
+        await model.postDay(model.today)
+        XCTAssertEqual(model.sync.refused, [id])
+
+        // An answer not sent yet is newer than the refusal: kept until the server has had it.
+        phone.backend.failing = ["upsert"]
+        XCTAssertTrue(model.answer(id, approached: .yes))
+        await model.refresh()
+        XCTAssertEqual(model.entries.map(\.id), [id])
+        XCTAssertNotNil(model.contact(id))
+        phone.backend.failing = []
+        phone.backend.rejected = [id]
+        await model.refresh()
+        XCTAssertTrue(model.entries.isEmpty)
+        XCTAssertNil(model.contact(id))
+        XCTAssertTrue(phone.disk.list("accounts/alice/selfies").isEmpty)
+        XCTAssertEqual(model.sync.refused, [])
+    }
+
     func testRemoteDeletionsOnOneDayClearItsNoteAndRetryLockedFiles() async throws {
         let phone = Phone()
         let model = await phone.launch()
