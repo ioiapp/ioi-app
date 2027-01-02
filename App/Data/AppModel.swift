@@ -168,19 +168,20 @@ final class AppModel {
             || feed.contains { recap in week.contains(recap.day) && !blocked.contains { $0.id == recap.owner.id } }
     }
 
-    var friends: [Profile] { hidden ? [] : state.social.friends }
-    var socialUpdatedAt: Int? { hidden ? nil : state.social.updatedAt }
+    private var friendsHidden: Bool { hidden || ageUntold }
+    var friends: [Profile] { friendsHidden ? [] : state.social.friends }
+    var socialUpdatedAt: Int? { friendsHidden ? nil : state.social.updatedAt }
 
     var week: [LeaderboardRow] {
-        guard !hidden, state.social.weekStart == weekStart(ofDay: today) else { return [] }
+        guard !friendsHidden, state.social.weekStart == weekStart(ofDay: today) else { return [] }
         return leaderboard(state.social.week, me: me)
     }
 
-    var allTime: [LeaderboardRow] { hidden ? [] : leaderboard(state.social.allTime, me: me) }
+    var allTime: [LeaderboardRow] { friendsHidden ? [] : leaderboard(state.social.allTime, me: me) }
 
     /// Friends' posted days, newest first.
     var feed: [FriendRecap] {
-        guard !hidden else { return [] }
+        guard !friendsHidden else { return [] }
         let social = state.social
         let profiles = Dictionary(social.friends.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var groups: [UserID: [Int: [SharedIOI]]] = [:]
@@ -755,11 +756,7 @@ final class AppModel {
         do { band = try await backend.myAgeBand() } catch { return }
         guard me == user, state.profile != nil else { return }
         // With a profile, no group means a dispute, perhaps one another phone reported.
-        if (band == nil) != isAgeDisputed {
-            index.ageDisputed = band == nil ? user : nil
-            saveIndex()
-            fetched = nil
-        }
+        if (band == nil) != isAgeDisputed { noteDispute(band == nil, for: user) }
         #if WALK_BY
         if state.adult != (band == .adult) { change { $0.adult = band == .adult } }
         #endif
@@ -815,9 +812,42 @@ final class AppModel {
     }
 
     private func remember(_ band: AgeBand) {
+        if band != rememberedBand {
+            index.ageTold = nil
+            fetched = nil
+            requests = []
+        }
         index.ageHeld = band == .under14 ? true : nil
         index.systemMinor = band != .adult
         saveIndex()
+    }
+
+    /// The server has yet to compare this account with the system's answer.
+    private var ageUntold: Bool { me != nil && rememberedBand != nil && index.ageTold != me }
+
+    /// Before anything that shows people to each other. Throws while the server can't be told.
+    private func tellAge() async throws {
+        while ageUntold, state.profile != nil, let band = rememberedBand { try await reportAge(band) }
+    }
+
+    private func reportAge(_ band: AgeBand) async throws {
+        guard let user = me, await backend.currentUser() == user else { throw BackendError.signedOut }
+        let agrees = try await backend.reportAgeBand(band)
+        // The system may have given another answer meanwhile.
+        guard me == user, band == rememberedBand else { return }
+        index.ageTold = user
+        noteDispute(!agrees, for: user)
+    }
+
+    private func noteDispute(_ disputed: Bool, for user: UserID) {
+        let isNew = disputed && !isAgeDisputed
+        index.ageDisputed = disputed ? user : nil
+        saveIndex()
+        socialVersion += 1
+        // Friends fetched earlier must not stay on screen if the next fetch fails.
+        guard isNew else { return }
+        requests = []
+        changeSocial { $0 = .init() }
     }
 
     /// A range the system shared outside sign-up. A decline or an error never gets here, so changes nothing.
@@ -832,12 +862,11 @@ final class AppModel {
         } else {
             kick()
         }
-        // Not sent when offline: it is asked and sent again at the next launch.
-        guard let user = me, state.profile != nil,
-              let agrees = try? await backend.reportAgeBand(band), me == user else { return }
-        index.ageDisputed = agrees ? nil : user
-        saveIndex()
-        socialVersion += 1
+        // Sent even when it is the same again: another phone may have said otherwise since.
+        // A new one that doesn't get through is sent before friends are next fetched.
+        guard let user = me, state.profile != nil else { return }
+        let told = (try? await reportAge(band)) != nil
+        guard me == user, told || ageUntold else { return }
         await refreshSocial()
     }
 
@@ -881,6 +910,11 @@ final class AppModel {
             throw BackendError.rejected
         }
         guard me == user else { return }
+        // The server compared the two before it made the profile.
+        if band != nil && band == rememberedBand {
+            index.ageTold = user
+            saveIndex()
+        }
         change { $0.profile = profile }
         await upload()
         await checkAge()
@@ -998,6 +1032,10 @@ final class AppModel {
     private func fetchSocial() async {
         let backend = backend
         while let user = me, state.profile != nil {
+            do { try await tellAge() } catch {
+                offline = true
+                return
+            }
             let version = socialVersion
             let sends = sends
             let today = today
@@ -1070,13 +1108,16 @@ final class AppModel {
     var hasSentInvite: Bool { !hidden && state.sentInvite != nil }
 
     func createInvite() async throws -> String {
-        try await backend.createInvite()
+        try await tellAge()
+        return try await backend.createInvite()
     }
 
     func redeemInvite(code: String) async throws {
         // A link tapped twice: the request is already there, and the used code would be refused.
         if !hidden && code == state.sentInvite { return }
         let user = me
+        try await tellAge()
+        guard me == user else { return }
         try await backend.redeemInvite(code: code)
         guard me == user else { return }
         change { $0.sentInvite = code }
@@ -1086,6 +1127,8 @@ final class AppModel {
 
     func answerRequest(from user: UserID, accept: Bool) async throws {
         let mine = me
+        try await tellAge()
+        guard me == mine else { return }
         try await backend.answerRequest(from: user, accept: accept)
         guard me == mine else { return }
         requests.removeAll { $0.id == user }
@@ -1211,6 +1254,8 @@ final class AppModel {
         // Only what is on disk is sent: the server must never be ahead of a phone that could forget.
         if saveFailed, !change({ _ in }) { return }
         purge()
+        // First, so nothing new reaches friends it shouldn't. A failure doesn't hold back the log.
+        try? await tellAge()
         // Without a profile the server would refuse every entry for good.
         guard let user = me, state.profile != nil, await backend.currentUser() == user else { return }
         if state.needsRestore || state.unposting?.isEmpty == false {

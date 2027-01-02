@@ -95,6 +95,82 @@ final class AgeRangeTests: XCTestCase {
         try await model.createProfile(name: "alice", birthDate: "2010-01-01", systemBand: nil)
     }
 
+    func testAnAnswerGivenSignedOutReachesAnExistingAccountBeforeItsFriendsShow() async throws {
+        let phone = AppDataTests.Phone()
+        let model = await phone.launch()
+        phone.backend.friendList = [Profile(id: UserID(raw: "bob"), name: "bob")]
+        try await phone.signIn(model)
+        XCTAssertEqual(model.friends.map(\.name), ["bob"])
+        try await model.signOut()
+        await model.systemAnswered(.teen)
+        phone.backend.ageAgrees = false
+        phone.backend.failing = ["reportAgeBand"]
+        phone.backend.sent = []
+        try await phone.signIn(model)
+        // The server can't be told: nobody is shown, asked for or invited, not even those kept for offline.
+        XCTAssertTrue(model.friends.isEmpty)
+        XCTAssertNil(model.socialUpdatedAt)
+        XCTAssertFalse(phone.backend.sent.contains("friends"))
+        do {
+            _ = try await model.createInvite()
+            XCTFail("invited")
+        } catch {}
+        XCTAssertFalse(phone.backend.sent.contains("createInvite"))
+        // Told after a relaunch. The fetch that follows fails, and the old friends still don't show.
+        phone.backend.failing = ["friends"]
+        phone.backend.sent = []
+        let again = await phone.launch()
+        XCTAssertTrue(again.isAgeDisputed)
+        XCTAssertTrue(again.friends.isEmpty)
+        let told = try XCTUnwrap(phone.backend.sent.firstIndex(of: "reportAgeBand teen"))
+        let asked = try XCTUnwrap(phone.backend.sent.firstIndex(of: "friends"))
+        XCTAssertLessThan(told, asked)
+    }
+
+    func testEachAccountIsToldTheAnswerOnce() async throws {
+        let phone = AppDataTests.Phone()
+        let model = await phone.launch()
+        func reports() -> [String] {
+            defer { phone.backend.sent = [] }
+            return phone.backend.sent.filter { $0.hasPrefix("reportAgeBand") }
+        }
+        try await phone.signIn(model)
+        try await model.signOut()
+        try await phone.signIn(model, "carol")
+        try await model.signOut()
+        await model.systemAnswered(.adult)
+        XCTAssertEqual(reports(), [])
+        try await phone.signIn(model)
+        XCTAssertEqual(reports(), ["reportAgeBand adult"])
+        // Not again, which could undo what another phone has said since.
+        try await model.signOut()
+        try await phone.signIn(model)
+        let again = await phone.launch()
+        XCTAssertEqual(reports(), [])
+        XCTAssertNotNil(again.socialUpdatedAt)
+        try await again.signOut()
+        try await phone.signIn(again, "carol")
+        XCTAssertEqual(reports(), ["reportAgeBand adult"])
+        // Erasing an account forgets which one was told, not the answer.
+        try await again.deleteAccount()
+        try await phone.signIn(again)
+        XCTAssertEqual(reports(), ["reportAgeBand adult"])
+    }
+
+    func testAnAnswerThatCouldNotBeSentIsSentLater() async throws {
+        let phone = AppDataTests.Phone()
+        let model = await phone.launch()
+        try await phone.signIn(model)
+        phone.backend.ageAgrees = false
+        phone.backend.networkDown = true
+        await model.systemAnswered(.teen)
+        XCTAssertNil(model.socialUpdatedAt)
+        phone.backend.networkDown = false
+        await model.refreshSocial()
+        XCTAssertTrue(model.isAgeDisputed)
+        XCTAssertNotNil(model.socialUpdatedAt)
+    }
+
     func testATypedBirthDateUnderFourteenIsNotAskedAbout() async {
         let model = await launch()
         XCTAssertFalse(model.checkBirthDate("2020-01-01"))

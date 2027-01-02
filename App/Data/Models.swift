@@ -75,6 +75,8 @@ struct PhoneIndex: Codable {
     var ageHeld: Bool?
     /// Whether the system's latest age range was a minor's. nil until it has shared one.
     var systemMinor: Bool?
+    /// The account the server last compared that range with. Any other is shown nobody until it has been.
+    var ageTold: UserID?
     /// The account whose birth date the system's age range disagrees with.
     var ageDisputed: UserID?
     /// When an account was last deleted; older watch entries are dropped.
