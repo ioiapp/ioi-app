@@ -55,6 +55,14 @@ const entry = (over = {}) => {
 };
 const upsert = (user, row) =>
   call("/rest/v1/iois", { token: user.token, body: row, prefer: "resolution=merge-duplicates" });
+// what the app sends for an entry: nothing about posted, and asks for it back
+const save = (user, { posted, ...row }) =>
+  call("/rest/v1/iois?on_conflict=id&select=posted",
+    { token: user.token, body: row, prefer: "resolution=merge-duplicates,return=representation" });
+const post = (user, id, operation) => rpc(user, "post_entry", { entry_id: id, operation_id: operation });
+const unpost = (user, id, owner = user) =>
+  call(`/rest/v1/iois?owner=eq.${owner.id}&id=eq.${id}`,
+    { token: user.token, method: "PATCH", body: { posted: false }, prefer: "return=minimal" });
 const count = async (user, path) => (await call(path, { token: user.token, method: "GET" })).data.length;
 const invite = async (user) => (await rpc(user, "create_invite")).data;
 const redeem = async (user, code) => (await rpc(user, "redeem_invite", { p_code: code })).data;
@@ -182,6 +190,52 @@ test("deleted entries are listed in order, page by page", async () => {
   assert.equal(signedOut.data.code, "42501");
 });
 
+test("one tap on Post works once, whatever is lost or sent twice", async () => {
+  const [a, b] = [await newUser("Xan"), await newUser("Yas")];
+  const row = entry({ owner: a.id });
+  const posted = () => sql(`select posted from iois where id = '${row.id}'`);
+  const first = await save(a, row);
+  assert.deepEqual([first.status, first.data], [201, [{ posted: false }]]);
+
+  const tap = randomUUID();
+  const same = await Promise.all(Array.from({ length: 10 }, () => post(a, row.id, tap)));
+  assert(same.every((r) => r.status === 200 && r.data === true));
+  assert.equal(sql(`select count(*) from private.post_receipts where entry = '${row.id}'`), "1");
+  const edited = await save(a, { ...row, approached: true });
+  assert(edited.status < 300);
+  assert.deepEqual(edited.data, [{ posted: true }], "an edit leaves it posted");
+
+  // someone else: a missing entry and this one look the same, and nothing changes
+  const [theirs, missing] = [await post(b, row.id, randomUUID()), await post(b, randomUUID(), randomUUID())];
+  assert.equal(theirs.status, 422);
+  assert.equal(theirs.data.code, "PT422");
+  assert.deepEqual(theirs, missing);
+  for (const owner of [a, b]) assert.equal((await unpost(b, row.id, owner)).status, 204);
+  assert.equal((await save(b, { ...row, owner: b.id })).status, 403);
+  assert.equal(posted(), "t");
+
+  // the other phone takes it back, then the first one sends its tap again
+  const back = await unpost(a, row.id);
+  assert.deepEqual([back.status, back.data], [204, null]);
+  assert.equal((await post(a, row.id, tap)).data, false);
+  assert.deepEqual((await save(a, { ...row, approached: true })).data, [{ posted: false }]);
+  assert.equal(sql(`select approached from iois where id = '${row.id}'`), "t", "only posted changed");
+
+  // new taps work, and a repeat racing an Unpost never wins
+  for (let round = 0; round < 8; round++) {
+    const next = randomUUID();
+    assert.equal((await post(a, row.id, next)).data, true);
+    await Promise.all([unpost(a, row.id), post(a, row.id, next), post(a, row.id, tap)]);
+    assert.equal(posted(), "f", `round ${round}`);
+  }
+
+  await call(`/rest/v1/iois?id=eq.${row.id}`, { token: a.token, method: "DELETE" });
+  assert.deepEqual(await post(a, row.id, randomUUID()), missing, "deleted");
+  assert.equal((await save(a, row)).data.code, "PT422");
+  assert.equal((await unpost(a, row.id)).status, 204);
+  assert.equal(sql(`select count(*) from private.post_receipts where entry = '${row.id}'`), "0");
+});
+
 test("an entry from a fast clock is refused as too early, then accepted", async () => {
   const a = await newUser("Quin");
   const at = Math.floor(Date.now() / 1000) + 660;
@@ -264,7 +318,10 @@ test("account deletion removes everything, keeps reports, and can be retried", a
   const email = sql(`select email from auth.users where id = '${a.id}'`);
   assert.equal(await redeem(b, await invite(a)), true);
   assert.equal(await accept(a, b), true);
-  for (const user of [a, b]) assert.equal((await upsert(user, entry())).status, 201);
+  const kept = entry();
+  assert.equal((await upsert(a, kept)).status, 201);
+  assert.equal((await upsert(b, entry())).status, 201);
+  assert.equal((await post(a, kept.id, randomUUID())).data, true);
   assert.equal(await count(b, `/rest/v1/iois?owner=eq.${a.id}`), 1);
   const gone = entry();
   assert.equal((await upsert(a, gone)).status, 201);
@@ -289,7 +346,9 @@ test("account deletion removes everything, keeps reports, and can be retried", a
   assert.equal((await call("/rest/v1/reports", { token: a.token, body: { target: c.id, reason: "spam" } })).status, 201);
   assert.equal((await call("/rest/v1/reports", { token: b.token, body: { target: a.id, reason: "spam" } })).status, 201);
   // Or the check after deletion proves nothing. A new table fails here until this test fills it.
-  assert.deepEqual(holding(a.id), tables());
+  // A receipt names only the entry.
+  assert.deepEqual(holding(a.id), tables().filter((table) => table !== "private.post_receipts"));
+  assert.deepEqual(holding(kept.id), ["private.post_receipts", "public.iois"]);
 
   assert.equal((await call("/functions/v1/delete-account")).status, 401, "the public key is not a user");
   assert.equal((await call("/functions/v1/delete-account", { token: a.token })).status, 204);
@@ -297,6 +356,7 @@ test("account deletion removes everything, keeps reports, and can be retried", a
   // the privacy policy keeps safety reports, with the name and address of who they are about
   assert.deepEqual(holding(a.id), ["public.reports"]);
   assert.deepEqual(holding(email), ["public.reports"]);
+  assert.deepEqual(holding(kept.id), []);
   assert.equal(sql(`select count(*) from reports where reporter = '${a.id}' and (reports::text like '%Kit%' or reports::text like '%${email}%')`),
     "0", "one they sent has only their id");
   for (const [table, column] of [["users", "id"], ["identities", "user_id"], ["sessions", "user_id"]]) {

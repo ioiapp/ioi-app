@@ -193,10 +193,10 @@ project (the `scale` database test prints bytes per row). Limits from
 |---|---|---|
 | Resend: 100 emails a day, 3,000 a month | Runs out first at launch: every sign-up and sign-in is an email | Under 100 new people a day |
 | 5 GB traffic a month | One refresh of the app is about 0.1 MB with 10 friends, 0.4 MB with 50 who each post and get two reactions a day (before compression), however many years they have logged | 50,000 refreshes a month (a few hundred daily users), or 12,000 for the heaviest |
-| 500 MB database, about 50 MB used when empty | One person logging and reacting once a day adds about 0.13 MB a year | 3,000 people for one year, 1,000 for three |
+| 500 MB database, about 50 MB used when empty | One person logging, posting and reacting once a day adds about 0.17 MB a year | 2,600 people for one year, 850 for three |
 | 50,000 monthly users, 500,000 function calls | Not what stops us | |
 
-- **10,000 people with three years of entries needs about 4 GB**, so a paid plan.
+- **10,000 people with three years of entries needs about 5 GB**, so a paid plan.
 - Check the size now and then: `select pg_size_pretty(pg_database_size(current_database()));`
   in the SQL editor. Over 500 MB, Supabase can start refusing requests (HTTP 402).
 - One account can add at most 300 entries in 24 hours. The app keeps the rest and sends them later.
