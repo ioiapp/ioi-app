@@ -48,7 +48,7 @@ struct BoardScreen: View {
                     Muted("Scores haven't loaded yet. Pull down to refresh.").padding(.top, 16)
                 }
             }
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 ForEach(rows, id: \.user.id.raw) { row($0, ranked: ranked) }
             }
             // Without the leader's figure the list would sit right under the tabs.

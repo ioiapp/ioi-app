@@ -225,7 +225,7 @@ struct FriendsScreen: View {
     @ViewBuilder private var friendList: some View {
         if !model.friends.isEmpty {
             Heading("Your friends", font: .title).padding(.top, 24)
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 ForEach(model.friends, id: \.id.raw) { friend in
                     Line {
                         cardRow(friend)
