@@ -370,7 +370,7 @@ private struct EmailStep: View {
         Page {
             Heading("What's your email?")
             Muted("We'll send a 6-digit code. No password.")
-            TextField("Email", text: $email)
+            TextField("Email", text: $email, prompt: Text("Email").foregroundStyle(Color.muted))
                 .keyboardType(.emailAddress)
                 .textContentType(.emailAddress)
                 .textInputAutocapitalization(.never)
@@ -445,7 +445,7 @@ private struct CodeStep: View {
                 Muted("This is a demo with no email. The code is \(FakeServer.code).", font: .footnote)
             }
             #endif
-            TextField("Code", text: $code)
+            TextField("Code", text: $code, prompt: Text("Code").foregroundStyle(Color.muted))
                 .font(.head.monospacedDigit())
                 // Digits read one by one; the "Code" placeholder stays as a word.
                 .tracking(code.isEmpty ? 0 : 8)
@@ -549,7 +549,7 @@ private struct NameStep: View {
     var body: some View {
         Page {
             Heading("What should friends call you?")
-            TextField("Display name", text: $name)
+            TextField("Display name", text: $name, prompt: Text("Display name").foregroundStyle(Color.muted))
                 .textContentType(.nickname)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
