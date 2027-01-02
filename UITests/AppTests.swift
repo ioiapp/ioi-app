@@ -622,7 +622,8 @@ final class AppTests: XCTestCase {
     /// Checked where they are, without the scrolling `tap` would do.
     private func seeAnswersWithoutScrolling(file: StaticString = #filePath, line: UInt = #line) {
         see(text("IOI logged, just now"), file: file, line: line)
-        for element in [text("Did you approach?"), app.buttons["Yes, I did"], app.buttons["Not this time"]] {
+        for element in [text("Did you approach?"), app.buttons["Yes, I did"], app.buttons["Not this time"],
+                        app.buttons["Skip"]] {
             seeWithoutScrolling(element, "needs a scroll", file: file, line: line)
         }
     }
@@ -760,8 +761,8 @@ final class AppTests: XCTestCase {
         see(app.buttons["Play yesterday"])
     }
 
-    /// Nothing is tapped or pictured once the system's sheet is up: from then on iOS 26 may never call the
-    /// app idle, which would stall the test. So it stands alone, and the next launch clears the sheet away.
+    /// Ends with the system's sheet still up: taps and pictures wait for the app to be idle, which a sheet that
+    /// isn't the app's own may hold up. The next test's launch ends the app, and the sheet with it.
     func testShareOpensTheSystemSheet() {
         launch("friends")
         tap("Play your day")
@@ -773,7 +774,7 @@ final class AppTests: XCTestCase {
             """)).firstMatch
         XCTAssertFalse(sheet.exists, "none of these may be on the recap itself")
         tap("Share")
-        // The video takes about 15 s to make there, and the sheet has been seen to need over 30 s more.
+        // The video alone takes about 15 s on GitHub's machines, and the system then loads the sheet.
         XCTAssertTrue(sheet.waitForExistence(timeout: 120), "no share sheet after making the recap")
     }
 
@@ -844,6 +845,9 @@ final class AppTests: XCTestCase {
     func testMutual() {
         launch("fresh", ["-demoFault", "walkByPartner"])
         tap("Log an IOI")
+        // The extra button must not push Skip off the screen.
+        seeAnswersWithoutScrolling()
+        shot("mutual-logged")
         tap("Was it mutual?")
         tap("adult")
         tap("Continue")
@@ -1137,7 +1141,7 @@ final class AppTests: XCTestCase {
         tap("Cancel")
         gone(app.buttons["Block Sam"])
         tap("Riley, Something to do this week")
-        see(app.buttons["I did this"])
+        settle(app.buttons["I did this"])
         shots("large-card")
 
         launch("signedOut", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
@@ -1231,7 +1235,7 @@ final class AppTests: XCTestCase {
     }
 
     /// The first day of a new account, in one launch. Fields are looked at empty, where the grey prompt shows.
-    /// The code step is left out: its number pad has no key that puts it away, and it would cover the buttons.
+    /// The code step is left out: its number pad has no key that puts it away, so the audit would read that too.
     func testAccessibilityAuditOfTheFirstDay() throws {
         launch("signedOut")
         see(app.buttons["Set up IOI"])
