@@ -88,6 +88,8 @@ targets:
       path: Generated/App.entitlements
       properties:
         com.apple.security.application-groups: [group.$(BUNDLE_ID)]
+        # Before the App Store build, once the App ID has Declared Age Range ticked (docs/testflight.md):
+        # com.apple.developer.declared-age-range: true
     dependencies:
       - target: IOIWatch
       - target: IOIWidget

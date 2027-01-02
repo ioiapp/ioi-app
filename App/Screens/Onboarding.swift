@@ -154,7 +154,7 @@ struct Onboarding: View {
         if !model.isUnderAge {
             // Not once the account has been deleted from here.
             let entries = if case .ready = model.account { " Your entries are still on this iPhone." } else { "" }
-            return "Your iPhone's age range says you're younger.\(entries) If that's wrong, change it in Settings > your name > Personal Information > Age Range for Apps, then open \(appName) again."
+            return "Your iPhone's age range says you're younger.\(entries) If that's wrong, contact us. \(appName) checks again each time you open it."
         }
         if !model.isUnderAgeAccountKept {
             return "We didn't keep what you just entered. If you already have an account, or picked the wrong year, contact us."
@@ -653,8 +653,8 @@ private nonisolated func mustAsk() async -> Bool {
     (try? await AgeRangeService.shared.isEligibleForAgeFeatures) == true
 }
 
-/// Asks again at launch and at sign-in where the law requires it, and anywhere while an
-/// earlier answer is still holding something back.
+/// Asks at launch, before anything is typed, and at sign-in where the law requires it, and anywhere
+/// while an earlier answer is still holding something back.
 @available(iOS 26.2, *)
 private struct AgeCheck: ViewModifier {
     @Environment(AppModel.self) private var model
@@ -662,14 +662,11 @@ private struct AgeCheck: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @State private var left = false
 
-    private var user: UserID? {
-        if case .ready(let profile) = model.account { profile.id } else { nil }
-    }
-    private var holding: Bool { model.isAgeHeld || model.isAgeDisputed }
+    private var holding: Bool { model.isAgeHeld || model.isAgeDisputed || model.isHeldAsMinor }
 
     func body(content: Content) -> some View {
         content
-            .task(id: user) { await check() }
+            .task(id: model.ageCheckSubject) { await check() }
             // Back from changing it in Settings. The system's sheet may make the app inactive too,
             // so only a trip to the background asks again.
             .onChange(of: scenePhase) {
@@ -681,7 +678,7 @@ private struct AgeCheck: ViewModifier {
     }
 
     private func check() async {
-        guard !isDemoRun, user != nil || model.isAgeHeld else { return }
+        guard !isDemoRun, model.ageCheckSubject != nil || model.isAgeHeld else { return }
         if !holding {
             guard await mustAsk() else { return }
         }

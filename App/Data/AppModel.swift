@@ -743,7 +743,19 @@ final class AppModel {
     /// The system's range and the birth date disagree, so the server connects the account with nobody.
     var isAgeDisputed: Bool { me != nil && me == index.ageDisputed }
 
-    /// A range the system shared after sign-up. A decline or an error never gets here, so changes nothing.
+    /// The birth date now says adult, but the system's last answer was under 18: worth asking again.
+    var isHeldAsMinor: Bool { state.adult == true && index.systemMinor == true }
+    /// Whom a system age check is about, empty when signed out. nil while that isn't known, halfway
+    /// through sign-up, which ends by asking, and when a typed birth date has already refused them.
+    var ageCheckSubject: String? {
+        switch account {
+        case .loading, .needsProfile: nil
+        case .signedOut: isUnderAge ? nil : ""
+        case .ready(let profile): profile.id.raw
+        }
+    }
+
+    /// A range the system shared outside sign-up. A decline or an error never gets here, so changes nothing.
     func systemAnswered(_ band: AgeBand) async {
         // An unread index can't be saved, and would be overwritten.
         guard load() else { return }
@@ -792,10 +804,16 @@ final class AppModel {
     func createProfile(name: String, birthDate: String, systemBand: AgeBand?) async throws {
         if systemBand == .under14 { markUnderAge() }
         guard systemBand != .under14, checkBirthDate(birthDate) else { throw AccountError.underAge }
+        // Kept, so that declining the next time doesn't take back an earlier answer.
+        if let systemBand {
+            index.systemMinor = systemBand == .adult ? nil : true
+            saveIndex()
+        }
+        let band = systemBand ?? (index.systemMinor == true ? .teen : nil)
         let user = me
         let profile: Profile
         do {
-            profile = try await backend.createProfile(name: name, birthDate: birthDate, systemBand: systemBand)
+            profile = try await backend.createProfile(name: name, birthDate: birthDate, systemBand: band)
         } catch BackendError.rejected {
             // A second attempt is always refused, so a lost first answer looks like this.
             await refresh()

@@ -2,6 +2,7 @@ import IOIBackend
 import XCTest
 @testable import IOIApp
 
+@MainActor
 final class AgeRangeTests: XCTestCase {
     func testSharedRanges() {
         XCTAssertEqual(ageBand(lower: nil, upper: 13), .under14)
@@ -12,5 +13,67 @@ final class AgeRangeTests: XCTestCase {
         XCTAssertEqual(ageBand(lower: 16, upper: nil), .teen)
         XCTAssertEqual(ageBand(lower: 18, upper: nil), .adult)
         XCTAssertNil(ageBand(lower: nil, upper: nil))
+        // The ranges of Apple's sandbox, which are also those of the state laws.
+        XCTAssertEqual(ageBand(lower: nil, upper: 12), .under14)
+        XCTAssertEqual(ageBand(lower: 16, upper: 17), .teen)
+    }
+
+    private func launch() async -> AppModel {
+        let device = StubDevice()
+        let model = AppModel(backend: FakeBackend(server: FakeServer(now: { device.time })), disk: MemoryDisk(),
+                             coder: testCoder(), device: device)
+        await model.start()
+        return model
+    }
+
+    private func signIn(_ model: AppModel) async throws {
+        try await model.sendCode(email: "alice@example.com", creating: true)
+        try await model.verify(email: "alice@example.com", code: FakeServer.code)
+    }
+
+    private func assertRefused(_ model: AppModel, birthDate: String, _ band: AgeBand?, line: UInt = #line) async {
+        do {
+            try await model.createProfile(name: "alice", birthDate: birthDate, systemBand: band)
+            XCTFail("signed up", line: line)
+        } catch {
+            XCTAssertEqual(error as? BackendError, .rejected, line: line)
+        }
+    }
+
+    func testDecliningDoesNotTakeBackAnEarlierAnswer() async throws {
+        let model = await launch()
+        try await signIn(model)
+        await assertRefused(model, birthDate: "2000-01-01", .teen)
+        await assertRefused(model, birthDate: "2000-01-01", nil)
+        // A new answer does.
+        try await model.createProfile(name: "alice", birthDate: "2000-01-01", systemBand: .adult)
+        XCTAssertNotNil(model.ageCheckSubject)
+    }
+
+    func testAnAdultAnswerDoesNotRaiseATeenagersBirthDate() async throws {
+        let model = await launch()
+        try await signIn(model)
+        await assertRefused(model, birthDate: "2010-01-01", .adult)
+        XCTAssertFalse(model.isAdult)
+    }
+
+    func testAnAnswerAtFirstLaunchHoldsSignUpUntilItChanges() async throws {
+        let model = await launch()
+        XCTAssertEqual(model.ageCheckSubject, "", "asked before an email is typed")
+        await model.systemAnswered(.under14)
+        XCTAssertTrue(model.isAgeHeld)
+        XCTAssertFalse(model.isUnderAge)
+        await model.systemAnswered(.teen)
+        XCTAssertFalse(model.isAgeHeld)
+        try await signIn(model)
+        XCTAssertNil(model.ageCheckSubject, "the end of sign-up asks")
+        await assertRefused(model, birthDate: "2000-01-01", nil)
+        try await model.createProfile(name: "alice", birthDate: "2010-01-01", systemBand: nil)
+    }
+
+    func testATypedBirthDateUnderFourteenIsNotAskedAbout() async {
+        let model = await launch()
+        XCTAssertFalse(model.checkBirthDate("2020-01-01"))
+        XCTAssertNil(model.ageCheckSubject)
     }
 }
