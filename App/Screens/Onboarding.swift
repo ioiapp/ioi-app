@@ -560,6 +560,8 @@ private struct NameStep: View {
                 .onAppear { typing = true }
                 .padding(.top, 12)
             Muted("Friends see this. So does anyone you send a friend request.", font: .footnote)
+            // The system's question comes straight after, with no reason of its own.
+            Muted("Your iPhone may ask about notifications: to finish entries from your Apple Watch, and for an evening note if you turn it on.", font: .footnote)
             ErrorText(text: problem)
         } footer: {
             finishButton
@@ -596,7 +598,7 @@ private struct NameStep: View {
                 try await model.createProfile(name: trimmed, birthDate: birthDate, systemBand: band)
                 _ = await model.requestNotifications()
             } catch BackendError.rejected {
-                error = "That name can't be used, or the birth date doesn't match. Try another name."
+                error = "That name can't be used, or your birth date doesn't match your iPhone's age range. Try another name, or go back to check the date."
             } catch BackendError.signedOut {
                 await model.refresh()
             } catch AccountError.underAge {

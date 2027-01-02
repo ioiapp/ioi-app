@@ -273,7 +273,7 @@ private struct DoneStep: View {
             if told == true && model.eveningNote && model.canHearTonight && !model.sync.saveFailed {
                 Muted("We'll tell you at 20:30. Turn it off under You.", font: .footnote)
             }
-            ErrorText(text: told == false ? "Notifications are off in Settings." : nil)
+            ErrorText(text: told == false ? "Notifications are off. You can turn them on in Settings." : nil)
             if model.sync.saveFailed {
                 Notice(title: "Couldn't save", detail: "Free some space on this iPhone, then open the app again.")
             }
@@ -290,7 +290,7 @@ private struct DoneStep: View {
                                 ? "Couldn't save. Free some space on this iPhone, then open the app again."
                                 : "We'll tell you at 20:30. Turn it off under You.").post()
                         } else if before == false {
-                            AccessibilityNotification.Announcement("Notifications are off in Settings.").post()
+                            AccessibilityNotification.Announcement("Notifications are off. You can turn them on in Settings.").post()
                         }
                     }
                 }

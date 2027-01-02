@@ -40,7 +40,7 @@ struct YouScreen: View {
                         .tint(Color.flare)
                         .accessibilityIdentifier("eveningRecap")
                     }
-                    ErrorText(text: noteRefused ? "Notifications are off in Settings." : nil)
+                    ErrorText(text: noteRefused ? "Notifications are off. You can turn them on in Settings." : nil)
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     Heading("Only on your devices", font: .title)
