@@ -8,7 +8,7 @@ the sign-in email (`templates/code.html`). Users have no passwords: they sign in
 code sent by email (the one exception is the [App Review account](#app-review-account)).
 
 Steps 1 to 7 work on any Mac. Step 8 needs Xcode ([device guide, sections 0 and 1](../docs/device-testing.md)).
-Checked against Supabase's and Resend's docs on 25 December 2026. Nobody has run it on a real
+Checked against Supabase's and Resend's docs on 3 January 2027. Nobody has run it on a real
 hosted project yet, so if a screen differs, fix this page.
 
 ## Before you start
@@ -65,11 +65,27 @@ npx --yes supabase@3.8.0 functions deploy delete-account --use-api
 
 What you should see: `login` opens your browser and confirms you're logged in. `link` may ask
 for the database password. `db push` lists the files in `migrations/` and asks before doing
-anything: type `y`, and it ends with `Finished supabase db push.` The last one ends with
-`Deployed Functions`, and `delete-account` appears under Edge Functions in the dashboard.
+anything: type `y` (just pressing Enter means no), and it ends with `Finished supabase db push.`
+The last command may ask the same way. It ends with `Deployed Functions`, and `delete-account`
+appears under Edge Functions in the dashboard.
 
 `--remote` matters: without it, `db push` aims at a database on your own computer. Never run
 `supabase config push`, because `config.toml` holds local test addresses.
+
+The migrations also set up the daily and 10-minute jobs. Check they are there, in the
+[SQL editor](https://supabase.com/dashboard/project/_/sql/new):
+
+```sql
+select jobname, schedule, active from cron.job order by jobname;
+```
+
+You should see six, all active: `alert-reports`, `purge-cron-history`, `purge-deleted-entries`,
+`purge-old-reports`, `purge-redeemed-codes` and `purge-unfinished-signups`. A day later,
+`select status, return_message, start_time from cron.job_run_details order by start_time desc limit 20;`
+should show no failures.
+
+**Later updates:** back up first, then run the `db push` and `functions deploy` lines again
+**before** you send out an app that needs them.
 
 ## 3. Set up the email sender
 
@@ -77,6 +93,9 @@ anything: type `y`, and it ends with `Finished supabase db push.` The last one e
 2. Under **Domains**, add your domain. Resend shows some DNS records: copy them into the DNS page
    of wherever you bought the domain. Wait until Resend says **Verified** (minutes, sometimes hours).
 3. Under **API Keys**, create a key that can only send. Copy it now: it is shown once.
+
+Leave open and click tracking off for the domain (it is off unless you turn it on): the privacy
+policy says there is no tracking.
 
 No domain yet? You can skip 2 and use `onboarding@resend.dev` as the sender in step 4. It
 [only delivers to your own Resend account's email](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain),
@@ -210,7 +229,7 @@ login to the organisation, so one lost account doesn't lose the project.
 
 **If `db push` fails halfway:** each file in `migrations/` is applied completely or not at all.
 Files before the failed one stay applied. Fix the failed file and push again;
-`npx --yes supabase@3.8.0 migration list --linked` shows which are on the server. Never edit a file
+`npx --yes supabase@3.8.0 migration list --remote` shows which are on the server. Never edit a file
 that is already there: add a new one.
 
 **Every week, and before every `db push`** (nobody has tried this on a real project yet: do one
@@ -251,24 +270,28 @@ setup below, the database emails you while any report is open: within 10 minutes
 at most one email an hour, and again every 6 hours until you close it. The email only says how
 many are open and since when. **Until you set it up, nothing tells you about a report.**
 
-### Set up the alert (once, after step 2)
+### Set up the alert (once, after step 5)
 
-Use a separate Resend account for this, with a subdomain of its own such as `alerts.yourdomain.com`:
-anyone can ask for sign-in codes until the day's emails run out, and that must not stop the alert
-too. Make an API key there that can only send. Then open the
+In Resend, under **API Keys**, make a second key that can only send, for the alert. Then open the
 [SQL editor](https://supabase.com/dashboard/project/_/sql/new) and run this with your own
-three values: the key, a sender on your verified domain, and the inbox you read every day.
+three values: that key, a sender on your verified domain such as `reports@yourdomain.com`, and
+the inbox you read every day.
+
+The alert shares the day's 100 emails with sign-in codes, so a flood of sign-ins can stop it.
+[Resend forbids](https://resend.com/legal/acceptable-use) a second account to get around that.
+So also run the "list what is open" query below once a day.
 
 ```sql
 select vault.create_secret('paste-the-resend-key', 'report_alert_key');
-select vault.create_secret('reports@alerts.yourdomain.com', 'report_alert_from');
+select vault.create_secret('reports@yourdomain.com', 'report_alert_from');
 select vault.create_secret('you@example.com', 'report_alert_to');
 ```
 
 Delete that query from the editor's saved list afterwards: it holds the key. To change a value
 later, use [Vault](https://supabase.com/dashboard/project/_/integrations/vault/overview).
 
-**Test it.** Make a report in the app from a test account and wait 10 minutes. No email? Run
+**Test it** once you have the app on your server (step 9, or a TestFlight build). Make two test
+accounts, add one as the other's friend, report it, and wait 10 minutes. No email? Run
 `select status_code, content, error_msg from net._http_response order by created desc limit 5;`
 and look at Logs in Resend. `select * from private.report_alert;` shows the last attempt
 (`tried_at`) and the last one Resend accepted (`told_at`). A paused project sends nothing.
@@ -300,7 +323,7 @@ select p.id, p.name, u.email from friendships f
 
 | Problem | Run |
 |---|---|
-| Offensive name | `update profiles set name = 'Someone' where id = 'TARGET';` |
+| Offensive name | `update profiles set name = 'Someone' where id = 'TARGET';` They can't rename themselves, so ask them by email for a new one. To refuse that word from now on: `insert into private.blocked_words values ('word', false);` (`true` also refuses it inside longer words). |
 | One entry (the report has an `ioi_id`) | `delete from iois where id = 'IOI_ID' and owner = 'TARGET';` |
 | Everything they posted | `update iois set posted = false where owner = 'TARGET';` |
 | Wrong age, such as an adult among teens | Save the friend list above, then remove the person for good. Changing the date doesn't hold: a dishonest app can clear the flag. |
@@ -316,9 +339,27 @@ update auth.users set banned_until = now() + interval '100 years' where id = 'TA
 update iois set posted = false where owner = 'TARGET';
 ```
 
-Email them the reason at `target_email`. Delete the profile only after 14 days without a good answer.
-To let them back in, set `banned_until = null`. A ban works at once: they see nobody and nobody sees them, though their friendships stay in the
+Email them the reason at `target_email`. Delete the profile only after 14 days without a good answer,
+and put that date in your calendar: a closed report sends no reminder. A ban works at once: they see nobody and nobody sees them, though their friendships stay in the
 database and come back if you lift it.
+
+**The ban was wrong.** Let them back in, then tell them:
+
+```sql
+update auth.users set banned_until = null where id = 'TARGET';
+update profiles set name = 'OLD NAME' where id = 'TARGET';  -- only if you renamed them
+```
+
+Their entries stay unposted: you can't tell which were posted before. If you already deleted
+their profile, that can't be undone (a backup is the only copy). Lift the ban by their address,
+`update auth.users set banned_until = null where email = lower('ADDRESS');`, and they sign in and
+start again.
+
+**Under 14, or 14 to 17.** A 14 to 17 year old is allowed here: use the same steps, and don't ask
+for ID. A `fakeAge` report alone is not proof that someone is under 14: use the undoable close
+above and ask them. If they or a parent say they are under 14, or it is plain, delete the user
+under **Authentication > Users**. Don't ban them, and don't use "They deleted the account first"
+below on them.
 
 **They deleted the account first** (`name_now` is empty): under
 [Authentication > Users](https://supabase.com/dashboard/project/_/auth/users), **Add user** with the
@@ -341,9 +382,110 @@ select u.id, p.name, u.email from auth.users u left join profiles p on p.id = u.
 Names aren't unique, so make sure it is the right person before you act. If the child is **under 14**,
 delete the user under **Authentication > Users** and don't ban them: they can join when they are 14.
 
+**They ask you to block someone they removed.** Find both ids as above, then
+`insert into blocks (blocker, blocked) values ('THEIR-ID', 'OTHER-ID');`
+
 3. Close the report, even when you did nothing: `update reports set resolved_at = now() where id = 123;`
 
 Reports are deleted after 12 months. Sign-ups that never got a name are deleted after 30 days.
+
+## Other things people write about
+
+Act only for the address on the account. If someone writes from another address, answer by
+emailing the account's address and wait for a yes from it. Answer within a few days, and finish
+within 30 (ask the lawyer what your legal limit is).
+
+**"I can't delete my account."** First check for an open report about them, and deal with it:
+
+```sql
+select id, reason, created_at from reports
+where resolved_at is null and target = (select id from auth.users where email = lower('ADDRESS'));
+```
+
+Then delete the user under [Authentication > Users](https://supabase.com/dashboard/project/_/auth/users).
+That removes their server data. **If they are banned**, don't: run this instead, so the address
+stays banned.
+
+```sql
+delete from profiles where id = (select id from auth.users where email = lower('ADDRESS'));
+```
+
+Reply that it is done, and that they should delete the app from their iPhone and Watch to clear
+what is saved there. If the app showed an error, look under Edge Functions > `delete-account` >
+**Logs**. If others can't delete either, deploy the function again (step 2).
+
+**"What do you have about me?"** Run this, copy the result into a file, and send it only to the
+account's address:
+
+```sql
+with me as (select id from auth.users where email = lower('ADDRESS'))
+select jsonb_pretty(jsonb_build_object(
+  'account', (select jsonb_build_object('email', email, 'created', created_at, 'last_sign_in', last_sign_in_at)
+    from auth.users where id = me.id),
+  'sign_ins', (select jsonb_agg(jsonb_build_object('created', created_at, 'updated', updated_at,
+    'ip', ip, 'device', user_agent)) from auth.sessions where user_id = me.id),
+  'name', (select name from profiles where id = me.id),
+  'birth_date', (select to_jsonb(b) from private.birthdates b where user_id = me.id),
+  'entries', (select jsonb_agg(to_jsonb(i)) from iois i where owner = me.id),
+  'post_taps', (select jsonb_agg(to_jsonb(r)) from private.post_receipts r join iois i on i.id = r.entry where i.owner = me.id),
+  'deleted_entry_ids', (select jsonb_agg(to_jsonb(d)) from private.deleted_iois d where owner = me.id),
+  'upload_count', (select to_jsonb(n) from private.new_entries n where user_id = me.id),
+  'invites', (select jsonb_agg(to_jsonb(v)) from invites v where owner = me.id),
+  'used_codes', (select jsonb_agg(jsonb_build_object('code', code, 'until', expires_at))
+    from private.redeemed_codes where user_id = me.id),
+  'wrong_codes_at', (select jsonb_agg(at) from private.redeem_failures where user_id = me.id),
+  'requests', (select jsonb_agg(to_jsonb(q)) from friend_requests q where me.id in (from_user, to_user)),
+  'friends', (select jsonb_agg(p.name) from friendships f join profiles p
+    on p.id in (f.user_low, f.user_high) and p.id <> me.id where me.id in (f.user_low, f.user_high)),
+  'blocked', (select jsonb_agg(name) from blocks where blocker = me.id),
+  'reactions', (select jsonb_agg(to_jsonb(x)) from reactions x where me.id in (owner, from_user)),
+  'card_ticks', (select jsonb_agg(to_jsonb(c)) from card_ticks c where from_user = me.id),
+  'reports_you_sent', (select jsonb_agg(jsonb_build_object('when', created_at, 'about', target_name,
+    'reason', reason, 'entry', ioi_id, 'closed', resolved_at)) from reports where reporter = me.id)
+)) from me;
+```
+
+No row means no account with that address. It leaves out who blocked or reported them, which we
+promise not to tell. Add that our host keeps server logs for 7 days and Resend keeps emails for
+30. If they ask about reports made about them, ask the lawyer first.
+
+**New display name:** `update profiles set name = 'NEW NAME' where id = 'TARGET';`
+
+**Wrong birth date:** make sure you believe them, because it decides who they can be friends with.
+Then `update private.birthdates set birth_date = '2008-01-31' where user_id = 'TARGET';`. Under 14:
+delete the user instead.
+
+## When something breaks
+
+**Nobody can sign in or sync.** Check [status.supabase.com](https://status.supabase.com), then your
+project page. **Paused:** press **Resume project**. **No codes arriving:** look at Logs in Resend
+(100 a day) and the Auth logs in Supabase. If Supabase is down, wait: the app keeps new entries and
+sends them later. Reports can't be sent meanwhile.
+
+**The free plan is full.** Over 500 MB of database or 5 GB of traffic, Supabase can refuse requests
+(error 402), and deleting data may not help until the next billing month
+([Supabase](https://supabase.com/docs/guides/platform/database-size)). Upgrading to Pro lifts it at
+once. Don't delete people's entries to make room. Then update the privacy policy's log time (7 days
+is right for Pro). Out of emails: wait for tomorrow or upgrade Resend.
+
+**A secret leaked.** Replace it first, then look for damage. Deleting it from a file or a chat is
+not enough.
+
+| Leaked | Do |
+|---|---|
+| Secret key (`sb_secret_...`) | Settings > API Keys: make a new one, then delete the old. `delete-account` reads the key named `default`: if the new one has another name, put that name in place of `.default` in `functions/delete-account/index.ts` and deploy it again. Then delete a test account to check. |
+| Old `service_role` key | Settings > API Keys: disable the legacy keys, and [revoke the old JWT secret](https://supabase.com/docs/guides/security/rotate-leaked-api-keys) |
+| Database password | Settings > Database: reset it |
+| Supabase access token | [Account > Access Tokens](https://supabase.com/dashboard/account/tokens): revoke it |
+| Resend key | Resend: delete it and make a new one. Put it in the SMTP settings (step 4) or in Vault (the alert key) |
+| Apple `.p8` file | [Users and Access > Integrations](https://appstoreconnect.apple.com/access/integrations/api): revoke it, make a new one, replace the three GitHub secrets |
+| Review sign-in number | Run `private.set_review_login` again with a new one |
+
+The publishable key and project URL are public, so nothing to do. If someone could have read
+people's data, tell the lawyer the same day: you may have to tell users.
+
+**A broken version is in the store.** See [the TestFlight guide](../docs/testflight.md#a-broken-version).
+If a server change broke it, fix it with a new file in `migrations/`, never by editing an old one.
 
 ## App Review account
 

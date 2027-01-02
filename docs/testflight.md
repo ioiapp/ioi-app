@@ -129,6 +129,8 @@ To copy the file, run this in Terminal with your Key ID in place of `KEYID` (it'
 pbcopy < ~/Downloads/AuthKey_KEYID.p8
 ```
 
+No Mac? Open the file in a plain text editor and copy everything.
+
 Then put the `.p8` somewhere safe (a password manager is good), delete it from Downloads and copy something else so it leaves the clipboard.
 
 ### Add the two variables
@@ -157,12 +159,12 @@ Green means Apple has it. Apple then processes it and emails you when it's done.
 ## 7. Install it
 
 1. In [App Store Connect](https://appstoreconnect.apple.com): **Apps >** your app **> TestFlight**, then **+** next to **Internal Testing** ([Apple's steps](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/)). Name the group, tick **Enable automatic distribution**, **Create**.
-2. In the group, **Invite Testers**, tick yourself, **Add**. Account in your parent's name? You aren't in that list until they invite you as in [step 8](#8-invite-noah). Internal testing doesn't wait for App Review. If the group shows no build once processing is done, add it there with **+** next to Builds.
+2. In the group, **Invite Testers**, tick yourself, **Add**. Account in your parent's name? You aren't in that list until they invite you: points 1 and 2 of [step 8](#8-invite-noah), with your own details. Internal testing doesn't wait for App Review. If the group shows no build once processing is done, add it there with **+** next to Builds.
 3. On your iPhone, install [TestFlight](https://apps.apple.com/app/testflight/id899247664), open the invite email, tap **View in TestFlight**, **Accept**, then **Install**.
 4. Watch: in TestFlight on the iPhone, open IOI and use the install button for the Watch app under **Information**. If it's already on your wrist, you're done. ([Apple's steps](https://testflight.apple.com/))
 5. Open IOI on both. Put the IOI widget on a watch face if you want the one-tap button. On the iPhone you can add the **Log an IOI** button to the Lock Screen or Control Center, and the **Today** widget to the Home Screen.
 
-**It's running on fake data** (a demo build). No server is connected yet, so nothing leaves your phone and friends are made up. Tap **Set up IOI** and make up an email (the app shows you the code), or tap **I have an account** and use `alex@example.com` with `123456` for an account with a week of history. It forgets your sign-in when the app is fully closed. The age check goes by the birthday you type.
+**It's running on fake data** (a demo build). No server is connected yet, so nothing leaves your phone and friends are made up. Tap **Set up IOI** and make up an email (the app shows you the code), or tap **I have an account** and use `alex@example.com` with `123456` for an account with a week of history. It forgets your sign-in when the app is fully closed. The age check goes by the birthday you type. Two phones on a demo build can't see each other: to be friends you need a server.
 
 When you have a server ([here's how](../supabase/README.md)), add variables `SERVER_URL` and `SERVER_KEY` (the **publishable** key, never the secret one: variables show up in the public log) and run the workflow again. Set both or neither. With both, the demo is left out of the build.
 
@@ -171,6 +173,8 @@ When you have a server ([here's how](../supabase/README.md)), add variables `SER
 Fonts: the iPhone app carries both faces. The Watch app and the iPhone widget only use Bold, so `project.yml` leaves Light out of them. To use Light there, remove that target's `excludes` line and list the file under `UIAppFonts`.
 
 A build lasts **90 days**. After that, run the workflow again and update in TestFlight.
+
+Once a version is on the App Store, Apple takes no more builds with that number. Before the next one, raise `MARKETING_VERSION` in `project.yml` (say `0.1.0` to `0.1.1`) and merge it into `main`.
 
 ## 8. Invite Noah
 
@@ -196,6 +200,18 @@ The app can ask iOS 26 for the person's age range. Without Apple's [entitlement]
 Nothing else changes: `scripts/testflight.sh` already signs the unsigned archive with no identity (ad-hoc), so that Apple's signing at upload keeps the app group. With that line it keeps this entitlement too, and stops if it isn't there. **Not yet tried against a real account.** To check, in [App Store Connect](https://appstoreconnect.apple.com) open your build under **TestFlight**, look at its **Build Metadata** and find the entitlement listed for the app.
 
 If you also build from Xcode with a free Apple Account and signing now fails on this capability, delete that line on your own copy.
+
+## A broken version
+
+**In TestFlight:** open the build and press **Expire Build**. Fix `main`, then run the workflow again.
+
+**In the App Store:** you can't go back to the old version. Do this:
+
+1. Still rolling out in phases? Open the version and press **Pause Phased Release** ([Apple](https://developer.apple.com/help/app-store-connect/update-your-app/release-a-version-update-in-phases)). People can still update by hand.
+2. If it harms people, **Pricing and Availability > Remove App From Sale** ([Apple](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-for-your-app-on-the-app-store/)). No new downloads, but installed copies keep working. Put it back after the fix.
+3. Raise `MARKETING_VERSION`, fix, upload, and submit for review. Then you may [ask for a faster review](https://developer.apple.com/help/app-review/after-submitting-for-review/request-expedited-review/).
+
+Crashes show in TestFlight's feedback and in App Store Connect's analytics, usually late. Read your support inbox.
 
 ## When it goes wrong
 
