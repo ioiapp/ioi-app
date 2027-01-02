@@ -78,7 +78,7 @@ jobs:
         with:
           path: build/packages
           key: packages-${{ runner.os }}-xcode26.6-${{ hashFiles('Packages/IOIBackend/Package.resolved') }}
-      - run: bash scripts/ci-boot.sh iOS-26-5 "iPhone 17"
+      - run: bash scripts/ci-pick.sh iOS-26-5 "iPhone 17"
       - name: Build the iPhone app and its tests
         run: bash scripts/ci-xcodebuild.sh build-for-testing -project IOI.xcodeproj -scheme IOIApp -destination "platform=iOS Simulator,id=$SIM"
       - name: Test the iPhone app
@@ -92,6 +92,7 @@ jobs:
           if [ "$SHARD" = 2 ]; then flag=-only-testing; fi
           only=()
           for test in $SLOW_TESTS; do only+=("$flag:IOIUITests/AppTests/$test"); done
+          bash scripts/ci-boot.sh
           xcrun simctl bootstatus "$SIM" -b
           bash scripts/ci-xcodebuild.sh test-without-building -project IOI.xcodeproj -scheme IOIApp -destination "platform=iOS Simulator,id=$SIM" "${only[@]}" $TIMEOUTS -resultBundlePath results/ios.xcresult
       - name: Export screenshots
@@ -127,7 +128,8 @@ jobs:
         with:
           path: build/packages
           key: packages-${{ runner.os }}-xcode26.6-${{ hashFiles('Packages/IOIBackend/Package.resolved') }}
-      - run: bash scripts/ci-boot.sh watchOS-26-5 "Apple Watch Series 11 (46mm)"
+      - run: bash scripts/ci-pick.sh watchOS-26-5 "Apple Watch Series 11 (46mm)"
+      - run: bash scripts/ci-boot.sh
       - name: Build the Watch app and its tests
         run: bash scripts/ci-xcodebuild.sh build-for-testing -project IOI.xcodeproj -scheme IOIWatch -destination "platform=watchOS Simulator,id=$SIM"
       - name: Test the Watch app
@@ -172,11 +174,10 @@ jobs:
           path: build/packages
           key: packages-${{ runner.os }}-xcode26.6-${{ hashFiles('Packages/IOIBackend/Package.resolved') }}
       - run: bash scripts/ci-test-xcodebuild.sh
-      # Booted now: a new simulator's first boot is slow, and it can happen while the store build compiles.
-      - name: Start an iPhone SE
+      - name: Create an iPhone SE
         run: |
           xcrun simctl create SE "iPhone SE (3rd generation)" com.apple.CoreSimulator.SimRuntime.iOS-26-5
-          bash scripts/ci-boot.sh iOS-26-5 SE
+          bash scripts/ci-pick.sh iOS-26-5 SE
       - name: Check the store build
         run: |
           bash scripts/ci-xcodebuild.sh build -project IOI.xcodeproj -scheme IOIApp -configuration Release -destination "generic/platform=iOS Simulator" -derivedDataPath build/release
@@ -191,8 +192,10 @@ jobs:
       - name: Test on an iPhone SE
         id: tests
         run: |
+          bash scripts/ci-xcodebuild.sh build-for-testing -project IOI.xcodeproj -scheme IOIApp -destination "platform=iOS Simulator,id=$SIM"
+          bash scripts/ci-boot.sh
           xcrun simctl bootstatus "$SIM" -b
-          bash scripts/ci-xcodebuild.sh test -project IOI.xcodeproj -scheme IOIApp -destination "platform=iOS Simulator,id=$SIM" -only-testing:IOIUITests/AppTests/testDemoScript -only-testing:IOIUITests/AppTests/testOnboarding $TIMEOUTS -resultBundlePath results/se.xcresult
+          bash scripts/ci-xcodebuild.sh test-without-building -project IOI.xcodeproj -scheme IOIApp -destination "platform=iOS Simulator,id=$SIM" -only-testing:IOIUITests/AppTests/testDemoScript -only-testing:IOIUITests/AppTests/testOnboarding $TIMEOUTS -resultBundlePath results/se.xcresult
       - name: Export screenshots
         id: shots
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
@@ -227,7 +230,8 @@ jobs:
         with:
           path: build/packages
           key: packages-${{ runner.os }}-xcode26.6-${{ hashFiles('Packages/IOIBackend/Package.resolved') }}
-      - run: bash scripts/ci-boot.sh watchOS-26-5 "Apple Watch Series 11 (46mm)"
+      - run: bash scripts/ci-pick.sh watchOS-26-5 "Apple Watch Series 11 (46mm)"
+      - run: bash scripts/ci-boot.sh
       - name: Build the heart-rate version
         run: |
           bash scripts/ci-xcodebuild.sh build-for-testing -project IOI.xcodeproj -scheme IOIWatch -configuration Development -destination "platform=watchOS Simulator,id=$SIM" -derivedDataPath build/development
@@ -252,15 +256,17 @@ jobs:
           name: screenshots-heart
           path: screenshots
           if-no-files-found: error
-      - name: Boot an iPhone for walk-by
+      - name: Pick an iPhone for walk-by
         run: |
           xcrun simctl shutdown "$SIM"
-          bash scripts/ci-boot.sh iOS-26-5 "iPhone 17"
+          bash scripts/ci-pick.sh iOS-26-5 "iPhone 17"
       - name: Test walk-by
         timeout-minutes: 25
         run: |
+          bash scripts/ci-xcodebuild.sh build-for-testing -project IOI.xcodeproj -scheme IOIApp -configuration Development -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath build/development
+          bash scripts/ci-boot.sh
           xcrun simctl bootstatus "$SIM" -b
-          bash scripts/ci-xcodebuild.sh test -project IOI.xcodeproj -scheme IOIApp -configuration Development -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath build/development -only-testing:IOITests/WalkByJoinTests -only-testing:IOITests/MutualTests -only-testing:IOIUITests/AppTests/testWalkBy -only-testing:IOIUITests/AppTests/testMutual -only-testing:IOIUITests/AppTests/testATeenIsNeverOfferedWalkBy $TIMEOUTS -resultBundlePath results/walkby.xcresult
+          bash scripts/ci-xcodebuild.sh test-without-building -project IOI.xcodeproj -scheme IOIApp -configuration Development -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath build/development -only-testing:IOITests/WalkByJoinTests -only-testing:IOITests/MutualTests -only-testing:IOIUITests/AppTests/testWalkBy -only-testing:IOIUITests/AppTests/testMutual -only-testing:IOIUITests/AppTests/testATeenIsNeverOfferedWalkBy $TIMEOUTS -resultBundlePath results/walkby.xcresult
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -284,14 +290,16 @@ jobs:
         with:
           path: build/packages
           key: packages-${{ runner.os }}-xcode26.6-${{ hashFiles('Packages/IOIBackend/Package.resolved') }}
-      - run: bash scripts/ci-boot.sh iOS-26-5 "iPhone 17"
+      - run: bash scripts/ci-pick.sh iOS-26-5 "iPhone 17"
       - name: Take the store pictures
         env:
           TEST_RUNNER_STORE_SHOTS: "1"
         run: |
+          bash scripts/ci-xcodebuild.sh build-for-testing -project IOI.xcodeproj -scheme IOIApp -destination "platform=iOS Simulator,id=$SIM"
+          bash scripts/ci-boot.sh
           xcrun simctl bootstatus "$SIM" -b
           xcrun simctl status_bar "$SIM" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
-          bash scripts/ci-xcodebuild.sh test -project IOI.xcodeproj -scheme IOIApp -destination "platform=iOS Simulator,id=$SIM" -only-testing:IOIUITests/StoreShots $TIMEOUTS -resultBundlePath results/store.xcresult
+          bash scripts/ci-xcodebuild.sh test-without-building -project IOI.xcodeproj -scheme IOIApp -destination "platform=iOS Simulator,id=$SIM" -only-testing:IOIUITests/StoreShots $TIMEOUTS -resultBundlePath results/store.xcresult
       - name: Export screenshots
         run: |
           xcrun xcresulttool export attachments --path results/store.xcresult --output-path screenshots
@@ -318,12 +326,13 @@ jobs:
         with:
           path: build/packages
           key: packages-${{ runner.os }}-xcode26.6-${{ hashFiles('Packages/IOIBackend/Package.resolved') }}
-      - run: bash scripts/ci-boot.sh iOS-26-5 "iPhone 17"
+      - run: bash scripts/ci-pick.sh iOS-26-5 "iPhone 17"
       - name: Build the app and its tests
         run: bash scripts/ci-xcodebuild.sh build-for-testing -project IOI.xcodeproj -scheme IOIApp -destination "platform=iOS Simulator,id=$SIM"
       - name: Record the app
         timeout-minutes: 15
         run: |
+          bash scripts/ci-boot.sh
           xcrun simctl bootstatus "$SIM" -b
           xcrun simctl status_bar "$SIM" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
           mkdir -p preview/raw
@@ -371,12 +380,14 @@ jobs:
         with:
           path: build/packages
           key: packages-${{ runner.os }}-xcode26.3-${{ hashFiles('Packages/IOIBackend/Package.resolved') }}
-      - run: bash scripts/ci-boot.sh iOS-18-6 "iPhone SE (3rd generation)"
+      - run: bash scripts/ci-pick.sh iOS-18-6 "iPhone SE (3rd generation)"
       - name: Test on iOS 18
         timeout-minutes: 30
         run: |
+          bash scripts/ci-xcodebuild.sh build-for-testing -project IOI.xcodeproj -scheme IOIApp -destination "platform=iOS Simulator,id=$SIM"
+          bash scripts/ci-boot.sh
           xcrun simctl bootstatus "$SIM" -b
-          bash scripts/ci-xcodebuild.sh test -project IOI.xcodeproj -scheme IOIApp -destination "platform=iOS Simulator,id=$SIM" -only-testing:IOITests -only-testing:IOIUITests/AppTests/testDemoScript -only-testing:IOIUITests/AppTests/testOnboarding -only-testing:IOIUITests/AppTests/testInviteLink $TIMEOUTS -resultBundlePath results/ios18.xcresult
+          bash scripts/ci-xcodebuild.sh test-without-building -project IOI.xcodeproj -scheme IOIApp -destination "platform=iOS Simulator,id=$SIM" -only-testing:IOITests -only-testing:IOIUITests/AppTests/testDemoScript -only-testing:IOIUITests/AppTests/testOnboarding -only-testing:IOIUITests/AppTests/testInviteLink $TIMEOUTS -resultBundlePath results/ios18.xcresult
           # The tests stand in for the watch link and notifications; a plain launch uses the real ones.
           id=$(awk '$1 == "BUNDLE_ID:" { print $2 }' project.yml)
           xcrun simctl terminate "$SIM" "$id" || true
@@ -384,10 +395,11 @@ jobs:
           sleep 15
           kill -0 "$pid"
           xcrun simctl shutdown "$SIM"
-      - run: bash scripts/ci-boot.sh watchOS-11-5 "Apple Watch SE (40mm) (2nd generation)"
+      - run: bash scripts/ci-pick.sh watchOS-11-5 "Apple Watch SE (40mm) (2nd generation)"
       - name: Test on watchOS 11
         timeout-minutes: 20
         run: |
+          bash scripts/ci-boot.sh
           xcrun simctl bootstatus "$SIM" -b
           bash scripts/ci-xcodebuild.sh build-for-testing -project IOI.xcodeproj -scheme IOIWatch -destination "platform=watchOS Simulator,id=$SIM"
           bash scripts/ci-warm.sh

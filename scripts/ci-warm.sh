@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs the built Watch app and opens it once, because the first launch on a fresh watch simulator
 # can hang for minutes and would fail whichever test came first. Never fails itself: the tests decide.
-# Usage: ci-warm.sh, with $SIM set by ci-boot.sh, after build-for-testing.
+# Usage: ci-warm.sh, with $SIM set by ci-pick.sh, after build-for-testing.
 set -uo pipefail
 app=$(find build ~/Library/Developer/Xcode/DerivedData -path '*-watchsimulator/IOIWatch.app' -prune 2>/dev/null | head -n 1)
 [ -n "$app" ] || { echo "no built Watch app to open"; exit 0; }

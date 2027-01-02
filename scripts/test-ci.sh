@@ -50,24 +50,32 @@ tested done=true "$(run abc failure push o/r)" "$(run abc success push o/r)"
 tested "" "$(run abc success pull_request o/r)" "$(run abc success push fork/r)" \
   "$(run def success push o/r)" "$(run abc cancelled push o/r)"
 tested ""
-# ci-boot.sh: the stand-in refuses to boot the first $FAILS times.
+# ci-pick.sh and ci-boot.sh: the stand-in refuses to boot the first $FAILS times.
 fake sleep ':'
 fake jq 'cat > /dev/null; [ "$7" = Phone ] && echo U1'
-fake xcrun 'case $2 in
-  list) echo "{\"devices\":{\"com.apple.CoreSimulator.SimRuntime.R\":[{\"name\":\"Phone\",\"udid\":\"U1\"}]}}" ;;
-  boot) echo . >> boots; [ "$(wc -l < boots)" -gt "$FAILS" ] ;;
+fake xcrun 'case "$2 ${3-}" in
+  list*) echo "{\"devices\":{\"com.apple.CoreSimulator.SimRuntime.R\":[{\"name\":\"Phone\",\"udid\":\"U1\"}]}}" ;;
+  "boot U1") echo . >> boots; [ "$(wc -l < boots)" -gt "$FAILS" ] ;;
+  "shutdown U1") ;;
+  *) exit 64 ;;
 esac'
-boot() { # name, failures, wanted status, wanted boots
-  : > boots; : > env
+pick() { # name, wanted status, wanted environment
+  : > env
   got=0
-  FAILS=$2 GITHUB_ENV=env bash "$here/ci-boot.sh" R "$1" > out 2>&1 || got=$?
-  [ "$got" = "$3" ] && [ "$(wc -l < boots | tr -d ' ')" = "$4" ] || die "boot $1 failing $2 times: exit $got"
+  GITHUB_ENV=env bash "$here/ci-pick.sh" R "$1" > out 2>&1 || got=$?
+  [ "$got" = "$2" ] && [ "$(cat env)" = "$3" ] || die "pick $1: exit $got, $(cat env)"
 }
-boot Phone 0 0 1
-boot Phone 2 0 3
-grep -qx SIM=U1 env || die "no simulator id"
-boot Phone 3 1 3
-boot Tablet 0 1 0
+pick Phone 0 SIM=U1
+pick Tablet 1 ""
+boot() { # failures, wanted status, wanted boots
+  : > boots
+  got=0
+  FAILS=$1 SIM=U1 bash "$here/ci-boot.sh" > out 2>&1 || got=$?
+  [ "$got" = "$2" ] && [ "$(wc -l < boots | tr -d ' ')" = "$3" ] || die "boot failing $1 times: exit $got"
+}
+boot 0 0 1
+boot 2 0 3
+boot 3 1 3
 # ci-db-start.sh: the stand-in fails to start the first $FAILS times.
 fake supabase 'case $1 in
   start) echo "${SUPABASE_INTERNAL_IMAGE_REGISTRY:-usual}" >> starts; [ "$(wc -l < starts)" -gt "$FAILS" ] ;;
