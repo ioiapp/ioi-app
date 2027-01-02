@@ -261,6 +261,40 @@ func aPressThatMatchedUnheardIsNotMatchedAgain(isCut: Bool) throws {
     #expect(again.shown(0).count == 3 && again.shown(2) == Array(again.shown(0).suffix(1)))
 }
 
+/// Phone 0's press matches phone 1 while the same check with phone 2 is held up, and ends. Then it presses again.
+@Test(arguments: [true, false])
+func aCheckLeftFromAMatchedPressShowsNothing(isCentral: Bool) throws {
+    let sim = try Sim(3)
+    for other in [1, 2] { isCentral ? sim.connect(0, other) : sim.connect(other, 0) }
+    sim.run(3)
+    sim.press(0)
+    sim.run(58)
+    sim.press(1, 2)
+    // Both links check at once, a packet each in turn: this is phone 2's opening.
+    let late = sim.trace.count + (isCentral ? 7 : 9)
+    sim.tamper = { number, data in number == late ? [] : [data] }
+    sim.run(1)
+    #expect(sim.matched(0, 1) && sim.shown(2).isEmpty)
+    guard case .send(let link, let opening)? = sim.effects[2].last else {
+        Issue.record("phone 2 sent no opening")
+        return
+    }
+    sim.run(1)
+    sim.press(0)
+    sim.run(1)
+    let before = sim.trace.count
+    sim.send(0, .received(LinkID(id: link.id, isCentral: isCentral), opening))
+    sim.run(1)
+    #expect(sim.matched(0, 1) && sim.shown(2).isEmpty)
+    // Nothing more is said. The answering side stays, as after a no; the other can only hang up.
+    #expect(sim.trace.count == before)
+    #expect(sim.effects[0].closes == (isCentral ? [2] : []))
+    // Both presses still live can find each other.
+    sim.run(19)
+    #expect(sim.shown(0).count == 2 && sim.shown(1).count == 1)
+    #expect(sim.shown(2) == Array(sim.shown(0).suffix(1)))
+}
+
 /// A link is silent after 25 seconds without a check, and a matched one must not look like that.
 @Test func checksGoOnSoonAfterAMatch() throws {
     let sim = try Sim()

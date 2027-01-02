@@ -261,8 +261,9 @@ extension Engine {
                   round.peerCommit == Wire.commitment(z), peerHalfHash == Wire.halfHash(peerHalf)
             else { throw Wire.Bad() }
             links[i].round = nil
-            // Too late, and the press may already have been called run out.
-            let yes = z == mine ? round.said.flatMap { isInTime($0, at: now) ? $0 : nil } : nil
+            // Too late, and the press may already have been called run out. Or it matched someone else meanwhile.
+            // Either way we say nothing more and keep the link, as after a no.
+            let yes = z == mine ? round.said.flatMap { isInTime($0, at: now) && isUnmatched($0) ? $0 : nil } : nil
             try leaveIfTaken(yes, on: i)
             guard let yes else { return }
             bind(yes, on: i)
@@ -290,11 +291,19 @@ extension Engine {
         abs(now.timeIntervalSince(press.start)) < checkSpan
     }
 
-    /// Hang up if this press matched, or bound to another phone, while the round was in flight.
+    /// True of any press a check can still be under way for: only a match takes one off the list within the hour.
+    private func isUnmatched(_ press: Press) -> Bool {
+        saved.presses.contains(press.start)
+    }
+
+    /// Hang up if this press matched, or bound to another phone, while the round was in flight. A central has
+    /// committed to its yes by then, so it can't turn it into a no.
     private func leaveIfTaken(_ yes: Press?, on i: Int) throws {
-        guard let yes, yes.start == press?.start else { return }
+        guard let yes else { return }
+        // Asked of the press itself: a newer one may have taken its place.
+        guard isUnmatched(yes) else { throw Wire.Bad() }
         let peerTag = links[i].channel!.peerTag
-        if pressMatched || (press?.peerTag ?? peerTag) != peerTag { throw Wire.Bad() }
+        if yes.start == press?.start, (press?.peerTag ?? peerTag) != peerTag { throw Wire.Bad() }
     }
 
     private mutating func bind(_ yes: Press, on i: Int) {
