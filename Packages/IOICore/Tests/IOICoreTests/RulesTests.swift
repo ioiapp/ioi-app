@@ -80,6 +80,20 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(weekStart(ofDay: -4), -10)
     }
 
+    func testNewYearFallsInsideAWeek() {
+        // Friday 2027-01-01 is day 20819, 8 days after the 24th. Its week began on Monday 2026-12-28.
+        let newYear = midnight + 8 * 86_400
+        XCTAssertEqual(dayNumber(at: newYear + 14_399, utcOffset: 0), 20818)
+        XCTAssertEqual(dayNumber(at: newYear + 14_400, utcOffset: 0), 20819)
+        XCTAssertEqual(weekStart(ofDay: 20818), 20815)
+        XCTAssertEqual(weekStart(ofDay: 20821), 20815) // Sunday 2027-01-03
+        XCTAssertEqual(weekStart(ofDay: 20822), 20822) // Monday 2027-01-04
+        // The card moves on by one, whatever the calendar's own week number does.
+        let a = UserID(raw: "00000000-0000-4000-8000-000000000001")
+        let b = UserID(raw: "00000000-0000-4000-8000-000000000002")
+        XCTAssertEqual([20808, 20815, 20822].map { weekCard(a, b, week: $0) }, [5, 6, 7])
+    }
+
     func testScoringFromDemoScript() {
         XCTAssertEqual(points(iois: 0, approaches: 0), 0)
         XCTAssertEqual(points(iois: 1, approaches: 1), 4)
