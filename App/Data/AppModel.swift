@@ -350,7 +350,10 @@ final class AppModel {
 
     /// At any time, also after the 48 hours. False, with nothing changed, when it can't be saved.
     func setMutual(_ id: IOIID, _ on: Bool) -> Bool {
-        isAdult && editable(id) != nil && saveMutual(id, on)
+        guard isAdult, editable(id) != nil else { return false }
+        // The entry first: a mark must not outlive one that a relaunch would lose.
+        if on, saveFailed, !change({ _ in }) { return false }
+        return saveMutual(id, on)
     }
 
     /// `jpeg` must already be stripped of metadata. It is never uploaded.

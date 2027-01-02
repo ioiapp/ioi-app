@@ -65,6 +65,23 @@ final class MutualTests: XCTestCase {
         XCTAssertTrue(again.setMutual(id, true))
     }
 
+    func testAnUnsavedEntryIsSavedBeforeItsMark() async throws {
+        let phone = AppDataTests.Phone()
+        let app = try await signedIn(phone)
+        phone.disk.full = true
+        let id = try logged(app)
+        XCTAssertTrue(app.sync.saveFailed)
+        XCTAssertFalse(app.setMutual(id, true))
+        phone.disk.full = false
+        // A kill between the two leaves an entry without a mark, never a mark without its entry.
+        var written: [String] = []
+        phone.disk.onWrite = { written.append($0) }
+        XCTAssertTrue(app.setMutual(id, true))
+        phone.disk.onWrite = nil
+        XCTAssertEqual(written, ["accounts/alice/state", file])
+        XCTAssertFalse(app.sync.saveFailed)
+    }
+
     func testALockedFileIsNeverWrittenOver() async throws {
         let phone = AppDataTests.Phone()
         let app = try await signedIn(phone)
