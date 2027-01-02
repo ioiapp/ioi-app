@@ -203,8 +203,13 @@ struct Progress: View {
                         Capsule().fill(index <= count ? Color.ink : Color.edge).frame(height: 4)
                     }
                 }
+                // Tall enough to find by touch with VoiceOver, without moving anything.
+                .padding(.top, 12)
+                .padding(.bottom, 28)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Step \(count) of \(total)")
+                .padding(.top, -12)
+                .padding(.bottom, -28)
             }
         }
         .padding(.bottom, 20)

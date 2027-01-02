@@ -1201,7 +1201,8 @@ final class AppTests: XCTestCase {
                         "What's your email?", "What should friends call you?", "Friend requests", "Delete your account?"]
         // These do grow (see large-recap-end), but by swapping a row for a column, which the audit
         // reads as text that doesn't scale.
-        let swapped = screen == "Recap end" ? ["Replay", "Close"] : []
+        let swapped = ["Recap end": ["Replay", "Close"],
+                       "Consent": ["Privacy policy", "Terms", "Community rules", "Contact"]][screen] ?? []
         // A row under the tab bar is measured against the bar, not its own background.
         let bar = app.buttons["Today"]
         let edge = bar.exists ? bar.frame.minY : .infinity
