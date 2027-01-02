@@ -244,7 +244,9 @@ final class PrivacyTests: XCTestCase {
                 try? await model.signOut()
                 try? await phone.signIn(model, "carol")
             }
-            while model.account != .ready(carol) { await Task.yield() }
+            // Bounded, so a sign-in that breaks fails the test instead of hanging it.
+            for _ in 0..<10_000 where model.account != .ready(carol) { await Task.yield() }
+            XCTAssertEqual(model.account, .ready(carol))
         }
         await model.refreshSocial()
         await change?.value
