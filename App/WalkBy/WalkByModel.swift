@@ -10,7 +10,7 @@ import WalkBy
 final class WalkByModel {
     /// What the match screen shows. Nothing is logged unless they ask: friends would see the day's
     /// count go up right after.
-    struct Found {
+    struct Found: Equatable {
         let match: Match
         /// Not for the practice person, or a match opened again from the list.
         var canLog = false
@@ -167,6 +167,8 @@ final class WalkByModel {
             return
         }
         found?.same = same
+        // Opened for this one entry, so there is nobody left to look for.
+        if entry != nil { send(.setOn(false)) }
         // The other answer is not read out beside them.
         if same { announceResult("Marked as Mutual") }
     }

@@ -200,6 +200,25 @@ final class MutualTests: XCTestCase {
         XCTAssertTrue(app.isMutual(id))
     }
 
+    func testAnAnswerForAnEntrySwitchesWalkByOff() async throws {
+        let phone = AppDataTests.Phone()
+        let app = try await signedIn(phone)
+        let id = try logged(app)
+        for entry in [id, nil] {
+            let walk = try XCTUnwrap(WalkByModel(app: app, entry: entry))
+            defer { walk.stop() }
+            walk.confirmAdult()
+            // In the background the radios never start, so iOS asks for nothing here.
+            walk.isInBackground = true
+            walk.send(.setOn(true))
+            walk.matched(match(1))
+            XCTAssertTrue(walk.engine.isOn, "the other iPhone may still be waiting to hear")
+            walk.found?.entry = id
+            walk.compared(same: true)
+            XCTAssertEqual(walk.engine.isOn, entry == nil)
+        }
+    }
+
     func testAMatchWithNoEntryMarksOnlyWhatItLogs() async throws {
         let phone = AppDataTests.Phone()
         let app = try await signedIn(phone)
