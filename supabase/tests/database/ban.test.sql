@@ -39,6 +39,8 @@ insert into public.card_ticks (user_low, user_high, week, from_user, card)
   select pg_temp.u('7'), pg_temp.u('8'), 95, pg_temp.u(x), 3 from unnest(array['7','8']) x;
 insert into public.reactions (owner, day, from_user, kind)
   select owner, day, pg_temp.u('8'), 'fire' from public.iois where owner = pg_temp.u('7');
+insert into private.deleted_iois (owner, id, day)
+  select pg_temp.u(x), ('60000000-0000-0000-0001-00000000000' || x)::uuid, 99 from unnest(array['7','8']) x;
 update auth.users set banned_until = now() + interval '100 years' where id = pg_temp.u('7');
 
 select pg_temp.login('7');
@@ -53,6 +55,8 @@ select is_empty('select * from friendships', 'banned: no friendships');
 select is_empty('select * from card_ticks', 'banned: no ticks');
 select is_empty('select * from reactions', 'banned: no reactions, not even on their own day');
 select is_empty('select * from requests()', 'banned: no requests');
+select results_eq('select my_deleted_entries(0)', $$ values ('60000000-0000-0000-0001-000000000007'::uuid) $$,
+  'banned: only their own deleted entries');
 select pg_temp.login('9');
 select is_empty('select * from requests()', 'a request from the banned one is gone');
 select ok(not redeem_invite((select code from banned_codes)), 'and their code is dead');

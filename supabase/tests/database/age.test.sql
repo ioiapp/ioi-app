@@ -25,6 +25,8 @@ insert into private.birthdates (user_id, birth_date) values
 insert into public.friendships (user_low, user_high, band) values (pg_temp.u('1'), pg_temp.u('2'), '18+');
 insert into public.iois (id, owner, occurred_at, logged_at, utc_offset, posted)
 values ('40000000-0000-0000-0000-000000000001', pg_temp.u('1'), 8640000, 8640000, 0, true);
+insert into private.deleted_iois (owner, id, day)
+  select pg_temp.u(x), ('40000000-0000-0000-0001-00000000000' || x)::uuid, 99 from unnest(array['1','2']) x;
 create temp table codes (code text);
 grant all on codes to authenticated;
 select pg_temp.login('3'); insert into codes values (create_invite());
@@ -35,6 +37,8 @@ select ok(not report_age_band('14-17'), 'the phone says teen, the date says adul
 select is((select count(*)::int from profiles), 1, 'only myself');
 select is((select count(*)::int from friendships), 0, 'the friendship is hidden');
 select is((select count(*)::int from iois), 1, 'my own entries stay');
+select results_eq('select my_deleted_entries(0)', $$ values ('40000000-0000-0000-0001-000000000001'::uuid) $$,
+  'and only my own deleted ones are listed');
 select ok(not redeem_invite((select code from codes)), 'no new connections');
 select pg_temp.login('2');
 select is((select count(*)::int from iois), 0, 'the friend loses me');

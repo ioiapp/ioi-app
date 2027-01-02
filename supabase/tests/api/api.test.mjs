@@ -160,6 +160,28 @@ test("a resend racing a delete never writes new times", async () => {
   }
 });
 
+test("deleted entries are listed in order, page by page", async () => {
+  const [a, b] = [await newUser("Vic"), await newUser("Wes")];
+  const row = entry();
+  assert.equal((await upsert(a, row)).status, 201);
+  assert.equal((await call(`/rest/v1/iois?id=eq.${row.id}`, { token: a.token, method: "DELETE" })).status, 204);
+  const list = async (user, query = "") =>
+    (await call(`/rest/v1/rpc/my_deleted_entries${query}`, { token: user.token, body: { from_day: 0 } })).data;
+  assert.deepEqual(await list(a), [row.id]);
+  sql(`insert into private.deleted_iois (owner, id, day) select '${a.id}', gen_random_uuid(), 20000 from generate_series(1, 1500)`);
+
+  const first = await list(a, "?offset=0&limit=1000");
+  const second = await list(a, "?offset=1000&limit=1000");
+  assert.deepEqual([first.length, second.length], [1000, 501]);
+  const all = [...first, ...second];
+  assert.equal(new Set(all).size, 1501, "none twice, none missing");
+  assert.deepEqual(all, [...all].sort());
+  assert(all.includes(row.id));
+  assert.deepEqual(await list(b), []);
+  const signedOut = await call("/rest/v1/rpc/my_deleted_entries", { body: { from_day: 0 } });
+  assert.equal(signedOut.data.code, "42501");
+});
+
 test("an entry from a fast clock is refused as too early, then accepted", async () => {
   const a = await newUser("Quin");
   const at = Math.floor(Date.now() / 1000) + 660;

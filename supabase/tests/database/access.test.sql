@@ -162,6 +162,7 @@ select throws_ok(format('select * from public.%I', t), '42501', null, 'signed ou
 from unnest(array['profiles','iois','friendships','friend_requests','invites','blocks','reports','reactions']) t;
 select throws_ok($$ select * from public.stats(0, 1) $$, '42501', null, 'signed out: stats');
 select throws_ok($$ select * from public.requests() $$, '42501', null, 'signed out: requests');
+select throws_ok($$ select public.my_deleted_entries(0) $$, '42501', null, 'signed out: my_deleted_entries');
 select throws_ok($$ select public.create_invite() $$, '42501', null, 'signed out: create_invite');
 select throws_ok($$ select public.redeem_invite('AAAAAAAAAA') $$, '42501', null, 'signed out: redeem_invite');
 select throws_ok($$ select public.answer_request(gen_random_uuid(), true) $$, '42501', null, 'signed out: answer_request');

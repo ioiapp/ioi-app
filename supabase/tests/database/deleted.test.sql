@@ -31,11 +31,15 @@ select columns_are('private', 'deleted_iois', array['owner', 'id', 'day'], 'noth
 select pg_temp.login('1');
 select pg_temp.send(1);
 select lives_ok($$ select pg_temp.send(1) $$, 'a resend');
+select is_empty($$ select my_deleted_entries(0) $$, 'nothing deleted yet');
 delete from iois;
 select throws_ok($$ select pg_temp.send(1) $$, 'PT422', 'deleted', 'not once it is deleted');
 select is_empty($$ select * from iois $$, 'and nothing came back');
 select lives_ok($$ select pg_temp.send(2) $$, 'other entries are unaffected');
-select throws_ok($$ select * from private.deleted_iois $$, '42501', null, 'nobody can read what was deleted');
+select throws_ok($$ select * from private.deleted_iois $$, '42501', null, 'nobody can read the table');
+select results_eq($$ select my_deleted_entries(19675) $$, $$ values ('50000000-0000-0000-0000-000000000001'::uuid) $$,
+  'my other phone learns which entry, from its day on');
+select is_empty($$ select my_deleted_entries(19676) $$, 'but not from a later day');
 
 -- Another account's delete removes nothing, so it blocks nothing.
 select pg_temp.login('2');
@@ -43,6 +47,7 @@ delete from iois;
 select throws_ok($$ insert into iois (id, owner, occurred_at, logged_at, utc_offset)
   values ('50000000-0000-0000-0000-000000000001', pg_temp.u('1'), 1700000000, 1700000000, 0) $$,
   '42501', null, 'nor learns what I deleted, by sending it as mine');
+select is_empty($$ select my_deleted_entries(0) $$, 'nor by asking');
 select pg_temp.login('1');
 select lives_ok($$ select pg_temp.send(2) $$, 'still mine to send');
 
