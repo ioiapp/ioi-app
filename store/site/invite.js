@@ -7,5 +7,10 @@ if (/^[A-Z0-9]{10}$/.test(code)) {
   document.getElementById('invite').hidden = false;
   document.getElementById('none').hidden = true;
 }
+// Skip to content would otherwise put #main where the code is, and the reload below would lose it.
+document.querySelector('.skip').addEventListener('click', (event) => {
+  event.preventDefault();
+  document.getElementById('main').focus();
+});
 // A second invite link opened in the same tab only changes the part after the #.
 addEventListener('hashchange', () => location.reload());

@@ -22,6 +22,8 @@ p,ul,ol{margin-bottom:12px}
 main ul,main ol{padding-left:24px}
 li{margin-bottom:8px}
 .mute{color:var(--muted)}
+/* the narrowest phones: at 200% text "community" needs this to stay in one piece */
+@media (max-width:359px){body{padding-inline:16px}}
 footer{border-top:1px solid var(--rule);margin-top:48px;padding-top:16px;color:var(--muted);font-size:.8125rem}
 .button{display:inline-block;background:var(--ink);color:var(--base);border-radius:12px;padding:16px 24px;font-weight:700;text-decoration:none;margin-bottom:12px}
 .code{font:700 2.75rem/1.1 Display,system-ui,sans-serif;letter-spacing:.08em;background:var(--surface);border-radius:12px;padding:16px;user-select:all;-webkit-user-select:all}
