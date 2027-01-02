@@ -20,7 +20,7 @@ final class ScreenLogicTests: XCTestCase {
         XCTAssertEqual(message(refused: [one]), "Some of it couldn't be posted.")
         XCTAssertEqual(message(refused: [one], waiting: [two]),
                        "Some of it couldn't be posted. The rest will post once it can connect.")
-        XCTAssertEqual(message(refused: [one, two]), "Couldn't post it. It stays on this iPhone.")
+        XCTAssertEqual(message(refused: [one, two]), "Couldn't post it. Friends can't see this day's times.")
         XCTAssertEqual(RecapCover.postedMessage(day: [one, two], refused: [], waiting: [one], unsaved: true),
                        "Couldn't save that, so it isn't posted yet. Free up some space and try again.")
     }
@@ -43,7 +43,7 @@ final class ScreenLogicTests: XCTestCase {
         }
         await model.postDay(day)
         XCTAssertFalse(model.isSharing(day: day))
-        XCTAssertEqual(RecapCover.postedMessage(model, day: day), "Couldn't post it. It stays on this iPhone.")
+        XCTAssertEqual(RecapCover.postedMessage(model, day: day), "Couldn't post it. Friends can't see this day's times.")
         device.time += 60
         _ = model.log()
         await model.postDay(day)

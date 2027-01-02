@@ -181,7 +181,7 @@ struct RecapCover: View {
                 : "Some of it isn't posted yet: this iPhone's clock was ahead. It will post later."
         }
         if lost.isEmpty { return late ? "Not posted yet. It will post once it can connect." : "Posted to friends" }
-        if lost == day { return "Couldn't post it. It stays on this iPhone." }
+        if lost == day { return "Couldn't post it. Friends can't see this day's times." }
         if clock { return "Some of it couldn't be posted. The rest will post later." }
         return late ? "Some of it couldn't be posted. The rest will post once it can connect."
             : "Some of it couldn't be posted."
