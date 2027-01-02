@@ -335,7 +335,7 @@ extension Reaction {
 struct FriendsOffNotice: View {
     var body: some View {
         Notice(title: "Friends are off",
-               detail: "Your iPhone's age range doesn't match your birth date. Check Settings > your name > Personal Information > Age Range for Apps. Your own logs are safe.")
+               detail: "Your iPhone's age range doesn't match your birth date. \(appName) checks again each time you open it. If something looks wrong, write to us under You > Contact. Your own logs are safe.")
     }
 }
 
