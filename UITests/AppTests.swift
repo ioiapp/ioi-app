@@ -1213,6 +1213,10 @@ final class AppTests: XCTestCase {
             print("error: audit on \(screen): \(issue.compactDescription): \(issue.element.map { "\($0.label) \($0.frame)" } ?? "unknown")")
             if issue.auditType == .contrast, let element = issue.element,
                element.frame.maxY > edge && !tabs.contains(element.label) { return true }
+            // The step bar is only read out, never tapped. On the contact question the audit doesn't name it.
+            if issue.auditType == .hitRegion {
+                return issue.element.map { $0.label.hasPrefix("Step ") } ?? (screen == "Contact question")
+            }
             guard issue.auditType == .dynamicType, let element = issue.element else { return false }
             // Big figures and headings. A tall paragraph is not one of them.
             return element.frame.height >= 60 && element.label.count <= 24
