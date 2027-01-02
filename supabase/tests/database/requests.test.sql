@@ -34,6 +34,7 @@ insert into private.birthdates (user_id, birth_date) values
 select ok(pg_temp.ask('2', '1') and pg_temp.ask('1', '2'), 'both ask');
 select pg_temp.login('1');
 select ok(answer_request(pg_temp.u('2'), true), 'one accepts');
+reset role;
 select is_empty($$ select * from friend_requests $$, 'neither request stays');
 select pg_temp.login('2');
 select ok(answer_request(pg_temp.u('1'), true), 'the other accepting too is no error');
@@ -67,7 +68,7 @@ select pg_temp.login('1');
 insert into used select create_invite();
 select pg_temp.login('2');
 select ok(redeem_invite((select code from used)), 'request sent');
-select is_empty($$ select * from friend_requests $$, 'the sender cannot watch it');
+select throws_ok($$ select * from friend_requests $$, '42501', null, 'the sender cannot watch it');
 select pg_temp.login('1');
 select ok(answer_request(pg_temp.u('2'), false), 'declined');
 select pg_temp.login('2');

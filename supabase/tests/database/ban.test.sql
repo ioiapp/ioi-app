@@ -59,6 +59,7 @@ select results_eq('select my_deleted_entries(0)', $$ values ('60000000-0000-0000
   'banned: only their own deleted entries');
 select pg_temp.login('9');
 select is_empty('select * from requests()', 'a request from the banned one is gone');
+select throws_ok('select * from friend_requests', '42501', null, 'and their id cannot be read from the table');
 select ok(not redeem_invite((select code from banned_codes)), 'and their code is dead');
 select ok(not answer_request(pg_temp.u('7'), true), 'and they cannot be accepted');
 select pg_temp.login('8');

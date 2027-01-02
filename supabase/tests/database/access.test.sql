@@ -132,7 +132,7 @@ begin
   return next is((select count(*)::int from public.profiles where id = a), 0, label || ': no profile');
   return next is((select count(*)::int from public.iois where owner = a), 0, label || ': no entries');
   return next is((select count(*)::int from public.friendships where a in (user_low, user_high)), 0, label || ': no friendships');
-  return next is((select count(*)::int from public.friend_requests where a in (from_user, to_user)), 0, label || ': no requests');
+  return next throws_ok('select * from public.friend_requests', '42501', null, label || ': no requests');
   return next is((select count(*)::int from public.blocks), 0, label || ': no blocks');
   return next is((select count(*)::int from public.blocked_profiles()), 0, label || ': no blocked list');
   return next is((select count(*)::int from public.reactions), 0, label || ': no reactions');
