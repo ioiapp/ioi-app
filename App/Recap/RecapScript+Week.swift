@@ -25,6 +25,13 @@ struct RecapWeek: Sendable {
     /// One row for each person, or else one for each of my seven days.
     var rows: [Row]
     var group: Bool
+    /// The film shows at most this many lines, so that it stays near 15 seconds.
+    private static let most = 52
+    /// How many rows are drawn and read out. The totals count every row.
+    var shown: Int { rows.count > Self.most ? Self.most - 1 : rows.count }
+    /// Friends without a row of their own. One last line says how many.
+    var more: Int { rows.count - shown }
+    var lines: Int { more > 0 ? shown + 1 : shown }
     var iois: Int { rows.reduce(0) { $0 + $1.marks.count } }
     var approaches: Int { rows.reduce(0) { $0 + $1.marks.filter(\.approached).count } }
 }
@@ -69,14 +76,15 @@ extension RecapScript {
                 row(person, entries, spoken: person) { (Double($0.day - monday) + Self.hour(of: $0.entry) / 24) / 7 }
             }
         }
-        let step = max(0.18, min(0.7, 5.6 / Double(rows.count)))
+        let week = RecapWeek(rows: rows, group: !friends.isEmpty)
+        let step = max(0.18, min(0.7, 5.6 / Double(week.lines)))
         self.beats = []
         self.date = date
         self.name = friends.isEmpty ? name : "Everyone"
-        self.pull = Self.weekIntro + Double(rows.count) * step + 0.6
+        self.pull = Self.weekIntro + Double(week.lines) * step + 0.6
         self.settled = pull + 1.2
         self.total = max(8, settled + 2.8)
-        self.week = RecapWeek(rows: rows, group: !friends.isEmpty)
+        self.week = week
     }
 
     func weekSummary(_ week: RecapWeek) -> String {
@@ -84,7 +92,9 @@ extension RecapScript {
         if week.approaches > 0 { total += ", " + Self.many(week.approaches, "approach", "approaches") }
         let title = week.group ? "Last week, \(date), together" : "Your week, \(date)"
         // A day without marks is not read out.
-        return "\(title): \(total). " + week.rows.filter { !$0.marks.isEmpty }.map(\.spoken).joined(separator: ". ") + "."
+        var said = week.rows.prefix(week.shown).filter { !$0.marks.isEmpty }.map(\.spoken)
+        if week.more > 0 { said.append("And \(week.more) more friends") }
+        return "\(title): \(total). " + said.joined(separator: ". ") + "."
     }
 
     /// Rows arrive one at a time, then settle into one picture with the totals.
@@ -92,7 +102,7 @@ extension RecapScript {
         func ease(_ x: Double, _ d: Double, _ curve: (Double) -> Double = Self.out) -> Double {
             rm ? (x >= 0 ? 1 : 0) : curve(Self.ramp(x, d))
         }
-        let count = week.rows.count, a = week.approaches, n = week.iois, pull = self.pull
+        let count = week.lines, a = week.approaches, n = week.iois, pull = self.pull
         let step = (pull - 0.6 - Self.weekIntro) / Double(count)
         func born(_ k: Int) -> Double { Self.weekIntro + Double(k) * step }
         let current = min(count - 1, max(0, Int((t - Self.weekIntro) / step)))
@@ -101,9 +111,10 @@ extension RecapScript {
         let scrolled = rm ? Double(page * Self.onScreen)
             : current < Self.onScreen ? 0
             : Double(current - Self.onScreen) + ease(t - born(current), min(step, 0.35), Self.io)
-        // The end card holds every row between y 340 and 590.
-        let spacing = min(48, 250 / Double(count))
-        let first = 340 + (250 - spacing * Double(count)) / 2 + (spacing >= 34 ? 0 : spacing / 2)
+        // The end card holds every row between y 340 and 590, or 570 with "more friends" under them.
+        let room = week.more > 0 ? 230.0 : 250
+        let spacing = min(48, room / Double(week.shown))
+        let first = 340 + (room - spacing * Double(week.shown)) / 2 + (spacing >= 34 ? 0 : spacing / 2)
         let settle = ease(t - pull, 0.7, Self.io)
         // The same beats as a day's end card. Reduce Motion drops the delays.
         func after(pull delay: Double) -> Double { t - pull - (rm ? 0 : delay) }
@@ -143,7 +154,7 @@ extension RecapScript {
                     text(letter, 24 + Double(day) * 345 / 7, top, 13, ease(t - 0.6, 0.3), display: false)
                 }
             }
-            for (k, row) in week.rows.enumerated() {
+            for (k, row) in week.rows.prefix(week.shown).enumerated() {
                 let age = t - born(k)
                 if age < 0 { continue }
                 let filmTop = Self.rowsTop + (Double(k) - scrolled) * Self.rowHeight
@@ -170,6 +181,11 @@ extension RecapScript {
                                                  fill: mark.approached ? colour : nil,
                                                  dotted: mark.late && d >= 12, opacity: opacity)))
                 }
+            }
+            if week.more > 0 {
+                let filmTop = Self.rowsTop + (Double(week.shown) - scrolled) * Self.rowHeight
+                text("and \(week.more) more friends", 24, Self.mix(filmTop + 2, 574, settle), 13,
+                     ease(t - born(week.shown), 0.3), display: false)
             }
             return items
         }

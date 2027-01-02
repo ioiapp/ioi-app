@@ -70,6 +70,40 @@ final class RecapWeekTests: XCTestCase {
         XCTAssertTrue(end.allSatisfy { $0.y > 300 && $0.y + $0.diameter / 2 < 600 })
     }
 
+    func testALongWeekSaysHowManyMoreThereAre() throws {
+        func week(_ friends: Int) throws -> RecapScript {
+            let feed = (0..<friends).map { friend("friend\(1000 + $0)", day: monday + $0 % 7, count: 3) }
+            return try XCTUnwrap(replay(mine: [entry(monday, 12, 0)], feed: feed)).screen
+        }
+        func more(_ script: RecapScript) -> [String] {
+            texts(script, at: script.total).filter { $0.contains("more friends") }
+        }
+        // 51 friends and me still have a row each.
+        let whole = try week(51)
+        XCTAssertEqual(marks(whole, at: whole.total).count, 154)
+        XCTAssertEqual(more(whole), [])
+        XCTAssertFalse(whole.summary.contains("more friends"))
+
+        for (friends, rest) in [(52, 2), (100, 50), (500, 450)] {
+            let script = try week(friends)
+            XCTAssertLessThan(script.total, 16)
+            // The totals count everyone, also those without a row.
+            XCTAssertEqual(script.week?.iois, friends * 3 + 1)
+            XCTAssertTrue(script.summary.contains(" \(friends * 3 + 1) IOIs"))
+            XCTAssertTrue(script.summary.hasSuffix("And \(rest) more friends."))
+            // On the dark and on the light.
+            XCTAssertEqual(more(script), Array(repeating: "and \(rest) more friends", count: 2))
+            XCTAssertEqual(marks(script, at: script.total).count, 151)
+            XCTAssertTrue(marks(script, at: script.total).allSatisfy { $0.y > 300 && $0.y + $0.diameter / 2 < 574 })
+            // In the film it comes after the last name, also with Reduce Motion.
+            for still in [false, true] {
+                let last = script.frame(at: script.pull - 0.01, reduceMotion: still).items
+                XCTAssertTrue(texts(last).contains("and \(rest) more friends"))
+                XCTAssertTrue(texts(last).contains("friend1049"))
+            }
+        }
+    }
+
     func testBlockedPeopleNeverAppear() throws {
         let feed = [friend("Sam", day: monday), friend("Blocked", day: monday, count: 4)]
         let replay = try XCTUnwrap(replay(feed: feed, blocked: [UserID(raw: "Blocked")]))
