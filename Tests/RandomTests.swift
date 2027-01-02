@@ -656,6 +656,8 @@ private final class TroubleRun {
         do {
             try await model.sendCode(email: "\(name)@example.com", creating: true)
             try await model.verify(email: "\(name)@example.com", code: FakeServer.code)
+            // The phone is theirs from here, also when the profile is then refused for their age.
+            onPhone = name
             if model.account == .needsProfile {
                 try await model.createProfile(name: name, birthDate: "2000-01-01", systemBand: nil)
             }
