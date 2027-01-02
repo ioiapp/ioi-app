@@ -29,7 +29,12 @@ struct RootView: View {
         .checksAge()
         // VoiceOver starts again at the top of the tabs that replaced sign-in.
         .onChange(of: showsTabs) { _, shown in
-            if shown { AccessibilityNotification.ScreenChanged().post() }
+            guard shown else { return }
+            AccessibilityNotification.ScreenChanged().post()
+            #if WALK_BY
+            // Opening it drops matches older than a day.
+            WalkByModel(app: model)?.stop()
+            #endif
         }
         // The code worked. Here, because the sign-up screens may be gone by now.
         .onChange(of: model.account == .signedOut) { _, out in
