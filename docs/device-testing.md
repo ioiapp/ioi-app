@@ -91,7 +91,7 @@ xcodebuild test -project IOI.xcodeproj -scheme IOIApp \
 
 watch=$(xcrun simctl list devices available -j | jq -er '[.devices["com.apple.CoreSimulator.SimRuntime.watchOS-26-5"][] | select(.name == "Apple Watch Series 11 (46mm)")][0].udid')
 xcodebuild test -project IOI.xcodeproj -scheme IOIWatch -destination "platform=watchOS Simulator,id=$watch" \
-  -retry-tests-on-failure -test-iterations 2
+  -retry-tests-on-failure -test-iterations 3
 ```
 
 On Xcode 27.3 you have newer simulators. Use `OS=latest` in the first command, and in the `watch=` line replace `26-5` with your watchOS version (see `xcrun simctl list runtimes`). GitHub Actions remains the check on 26.5.
@@ -164,7 +164,7 @@ The first time, Xcode spends a long while preparing the Watch. Keep it charged a
 2. If the iPhone says the developer is untrusted: **Settings > General > VPN & Device Management**, tap your account and trust it. Run again.
 3. Choose scheme **IOIWatch** and your Watch, then press Run. The app opens on your wrist. It can take several minutes the first time.
 
-**For the heart-rate version:** before running, use **Product > Scheme > Edit Scheme > Run > Build Configuration > Development**, for both schemes. The normal Debug build contains no HealthKit at all.
+**For the heart-rate version:** before running, use **Product > Scheme > Edit Scheme > Run > Build Configuration > Development**, for both schemes. The normal Debug build contains no HealthKit at all. The Development build also has walk-by, for accounts 18 or over: **Was it mutual?** after you log, or **Open walk-by** on Today ([how to try it](walk-by.md)).
 
 **For the widget:** touch and hold the watch face, choose Edit, add a complication and pick the IOI app's one. One tap logs an IOI and shows Undo.
 
@@ -183,7 +183,7 @@ After 7 days on a free account the app stops opening. Plug in and Run again. **D
 
 ### The 10-minute check
 
-- [ ] **Watch to phone, phone locked.** Lock the iPhone, wait a minute, tap **Log an IOI** on the Watch. The Watch buzzes and says "Logged". Within a minute or so "Finish your entry?" shows up. Unlock: one entry on Today, with the time you tapped.
+- [ ] **Watch to phone, phone locked.** Lock the iPhone, wait a minute, tap **Log an IOI** on the Watch. The Watch buzzes and says "Logged". Within a minute or so a reminder shows up: "Finish your entry?", and under it "There is still a question to answer." Unlock: one entry on Today, with the time you tapped.
 - [ ] **Haptics.** Turn silent mode on. Tap **Log an IOI** on the Watch, tap **OK**, and straight away tap **Log an IOI** again: a success buzz, then a different one with "Already logged". Tap **Log an IOI** on the iPhone: you feel a tap when the mark lands.
 - [ ] **Recap sound.** Start music in another app, then play your day: soft notes play over the music, which doesn't stop. With silent mode on there is no sound. Close, Replay and leaving the app stop or restart the tune in step with the picture. Share the video and listen to it: the same tune, in time.
 - [ ] **Double tap** (Series 9, Ultra 2 and newer watches that have the gesture. Otherwise skip). On the Watch app's first screen, pinch finger and thumb twice: it logs. Do it again on the "Logged" screen: it closes it, and never undoes.
