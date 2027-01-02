@@ -825,32 +825,6 @@ final class AppDataTests: XCTestCase {
         XCTAssertEqual(model.sync.refused, [refused])
     }
 
-    func testLegacyQueuedPostWaitsForAnExplicitRetryAcrossLaunches() async throws {
-        let phone = Phone()
-        var model = await phone.launch()
-        try await phone.signIn(model)
-        let id = logged(model.log())
-        await model.upload()
-        let path = "accounts/alice/state"
-        let bytes = try XCTUnwrap(phone.disk.files[path])
-        var saved = try XCTUnwrap(phone.coder.decode(AccountState.self, from: bytes))
-        saved.entries[0].posted = true
-        saved.dirty = [id]
-        saved.retryPost = nil
-        saved.postKeys = nil
-        phone.disk.files[path] = try phone.coder.encode(saved)
-
-        for _ in 0..<2 {
-            model = await phone.launch()
-            XCTAssertEqual(phone.backend.server[UserID(raw: "alice")]?[id]?.posted, false)
-            XCTAssertEqual(model.sync.waiting, [id])
-            XCTAssertFalse(model.isPosted(day: model.today))
-        }
-        await model.postDay(model.today)
-        XCTAssertEqual(phone.backend.server[UserID(raw: "alice")]?[id]?.posted, true)
-        XCTAssertTrue(model.sync.waiting.isEmpty)
-    }
-
     func testLostPostAnswerCannotUndoAnotherPhonesUnpostAfterRelaunch() async throws {
         let phone = Phone()
         var model = await phone.launch()
@@ -1282,6 +1256,27 @@ final class AppDataTests: XCTestCase {
         model.receive(try phone.watchEntry("bobs", at: 1_798_099_000))
         XCTAssertEqual(model.entries.count, 2)
         XCTAssertEqual(phone.device.confirmed, ["w1", "bobs"])
+        // The file names no queued posts. One made now is still kept and sent.
+        phone.backend.networkDown = false
+        await model.postDay(model.today)
+        XCTAssertEqual(phone.backend.server[alice]?.values.filter(\.posted).count, 2)
+        XCTAssertEqual(model.sync.waiting, [])
+    }
+
+    func testADayPostedBeforeSigningInIsPostedInAnAccountAlreadyOnThePhone() async throws {
+        let phone = Phone()
+        let alice = UserID(raw: "alice")
+        phone.backend.profiles[alice] = Profile(id: alice, name: "alice")
+        let model = await phone.launch()
+        let id = logged(model.log())
+        await model.postDay(model.today)
+        // Her own file is there too, without the key for queued posts.
+        let state = #"{"entries":[],"dirty":[],"refused":[],"needsRestore":false}"#
+        phone.disk.files["accounts/alice/state"] = Array(state.utf8)
+        try await phone.signIn(model)
+        XCTAssertEqual(model.entries.map(\.id), [id])
+        XCTAssertEqual(phone.backend.server[alice]?[id]?.posted, true)
+        XCTAssertEqual(model.sync.waiting, [])
     }
 
     func testAnIndexFromBeforeStampsGetsOneAndKeepsIt() async throws {

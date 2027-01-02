@@ -218,7 +218,7 @@ final class AppModel {
     }
 
     var sync: SyncStatus {
-        SyncStatus(waiting: hidden ? [] : state.pending.union(state.retryPost ?? []),
+        SyncStatus(waiting: hidden ? [] : state.pending,
                    refused: hidden ? [] : state.refused.sorted { $0.raw < $1.raw },
                    isSyncing: uploading != nil, offline: offline, saveFailed: saveFailed, lastSynced: lastSynced)
     }
@@ -419,7 +419,6 @@ final class AppModel {
                 state.entries[i].selfieFile = nil
                 state.entries[i].selfieAt = nil
             }
-            state.retryPost?.subtract(ids)
             state.hiding?.subtract(ids)
             for id in ids { state.postKeys?[id] = nil }
             if upload {
@@ -468,7 +467,7 @@ final class AppModel {
     /// Whether all of that day is posted. With an entry added since, there is something to post again.
     func isPosted(day: Int) -> Bool {
         let mine = Self.entries(entries, on: day)
-        return !mine.isEmpty && mine.allSatisfy { $0.posted && state.retryPost?.contains($0.id) != true }
+        return !mine.isEmpty && mine.allSatisfy(\.posted)
     }
 
     /// Whether friends can get any of that day, so it can be taken back.
@@ -504,7 +503,6 @@ final class AppModel {
         state.entries[i].posted = false
         state.hiding = (state.hiding ?? []).union([state.entries[i].id])
         state.postKeys?[state.entries[i].id] = nil
-        state.retryPost?.remove(state.entries[i].id)
     }
 
     /// One entry, or deletion of one, sent by the watch. It is confirmed to the watch only once saved
@@ -1278,14 +1276,10 @@ final class AppModel {
                 // Edited while it was being sent: it stays queued.
                 guard state.entries[i].shared?.approached == entry.shared?.approached else { continue }
                 state.dirty.remove(entry.id)
-                if entry.deleted {
-                    state.hiding?.remove(entry.id)
-                    state.retryPost?.remove(entry.id)
-                }
+                if entry.deleted { state.hiding?.remove(entry.id) }
                 if refused || entry.deleted {
                     state.postKeys?[entry.id] = nil
-                } else if state.postKeys?[entry.id] == nil, state.hiding?.contains(entry.id) != true,
-                          state.retryPost?.contains(entry.id) != true {
+                } else if state.postKeys?[entry.id] == nil, state.hiding?.contains(entry.id) != true {
                     state.entries[i].posted = visible
                 }
             }
@@ -1444,7 +1438,6 @@ final class AppModel {
             if loadedFolder != folder {
                 if let saved = try read(AccountState.self, "\(folder)/state") {
                     state = saved
-                    state.upgradePosts()
                 } else {
                     // New or damaged: the server may still have entries.
                     state = AccountState(needsRestore: true)
@@ -1472,9 +1465,7 @@ final class AppModel {
         } else {
             do {
                 var mine = try read(AccountState.self, "\(home)/state") ?? AccountState(needsRestore: true)
-                mine.upgradePosts()
-                var local = try read(AccountState.self, "local/state") ?? AccountState()
-                local.upgradePosts()
+                let local = try read(AccountState.self, "local/state") ?? AccountState()
                 for var entry in local.entries
                     where !mine.entries.contains(where: { $0.id == entry.id }) {
                     if canLog(at: entry.occurredAt, utcOffset: entry.utcOffset, existing: mine.entries) != .ok {
@@ -1482,11 +1473,7 @@ final class AppModel {
                         device.removeNotification(entry.id)
                     } else if !entry.deleted {
                         mine.dirty.insert(entry.id)
-                        if let operation = local.postKeys?[entry.id] {
-                            mine.queuePost(entry.id, operation: operation)
-                        } else if entry.posted {
-                            mine.retryPost = (mine.retryPost ?? []).union([entry.id])
-                        }
+                        if let operation = local.postKeys?[entry.id] { mine.queuePost(entry.id, operation: operation) }
                     }
                     mine.entries.append(entry)
                 }
