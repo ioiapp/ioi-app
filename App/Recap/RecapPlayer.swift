@@ -203,6 +203,8 @@ struct RecapPlayer: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: 56)
+                // A minimum height alone lets the stack squeeze a tall button until its text touches the border.
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(filled ? Color.ink : colour)
                 .background {
                     let shape = RoundedRectangle(cornerRadius: RecapTheme.radius)
