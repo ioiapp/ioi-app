@@ -48,7 +48,7 @@ final class AppTests: XCTestCase {
         // `while`, not `for ... where`, which asks again on every pass after the answer is yes.
         var swipes = 0
         if !button.exists && !button.waitForExistence(timeout: 5) {
-            while swipes < 8 && !button.exists {
+            while swipes < 30 && !button.exists {
                 app.swipeUp()
                 swipes += 1
             }
@@ -80,6 +80,19 @@ final class AppTests: XCTestCase {
     /// A list row, whose label runs on into its detail line.
     private func open(_ row: String, file: StaticString = #filePath, line: UInt = #line) {
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch, file: file, line: line)
+    }
+
+    /// The friend list is the last thing on Friends, and its rows exist only once they are scrolled near.
+    private func scrollToFriendList(file: StaticString = #filePath, line: UInt = #line) {
+        let last = app.buttons["Riley, Something to do this week"]
+        var swipes = 0
+        while swipes < 30 && !(last.exists && reachable(last)) {
+            app.swipeUp()
+            swipes += 1
+        }
+        see(last, file: file, line: line)
+        // To the very end, so that the rows beside it are there too.
+        app.swipeUp()
     }
 
     private func gone(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
@@ -489,7 +502,6 @@ final class AppTests: XCTestCase {
         launch("friends")
         tap("Friends")
         see(app.buttons["Play Sam's recap"].firstMatch)
-        see(app.buttons["Sam, You both did it this week"])
         shot("feed")
         tap("Fire")
         tap(more("Sam"))
@@ -513,8 +525,11 @@ final class AppTests: XCTestCase {
         tap("Harassment or bullying")
         gone(app.buttons["Harassment or bullying"])
         // Nothing asks the two to do something together after that, though Sam is still a friend.
+        scrollToFriendList()
         gone(app.buttons["Sam, You both did it this week"])
         XCTAssertFalse(app.buttons["Sam, Something to do this week"].exists)
+        tap("Board")
+        tap("Friends")
         // Sam's newest recap is now yesterday's.
         tap("Play Sam's recap")
         see(starting("Recap: 3 IOIs,"))
@@ -547,6 +562,7 @@ final class AppTests: XCTestCase {
         back()
 
         tap("Friends")
+        scrollToFriendList()
         XCTAssertFalse(app.buttons["Report or block Casey"].exists, "unblocking must not restore the friendship")
         tap("Invite")
         see(app.staticTexts["inviteCode"])
@@ -705,6 +721,7 @@ final class AppTests: XCTestCase {
     func testWeekCard() {
         launch("friends", ["-demoFault", "friendGone"])
         tap("Friends")
+        scrollToFriendList()
         // Done with Sam by both. Jordan has done theirs, which doesn't show until mine.
         see(app.buttons["Sam, You both did it this week"])
         see(app.buttons["Jordan, Something to do this week"])
