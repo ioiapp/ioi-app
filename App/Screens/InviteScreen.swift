@@ -97,7 +97,7 @@ struct InviteScreen: View {
             Muted("Only add someone you know in real life. If they accept, they see your name and counts.")
             // A link can open this while friends are off: "can't be used" would blame the code.
             if model.isAgeDisputed { FriendsOffNotice() }
-            TextField("Code", text: $text)
+            TextField("Code", text: $text, prompt: Text("Code").foregroundStyle(Color.muted))
                 .font(.head)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()

@@ -354,7 +354,8 @@ private struct ContactStep: View {
             Segments(options: [(.instagram, "Instagram"), (.number, "Number")], selection: $kind)
             HStack(spacing: 8) {
                 if kind == .instagram { Muted("@").accessibilityHidden(true) }
-                TextField(kind == .instagram ? "their handle" : "their number", text: $text)
+                let hint = kind == .instagram ? "their handle" : "their number"
+                TextField(hint, text: $text, prompt: Text(hint).foregroundStyle(Color.muted))
                     .keyboardType(kind == .instagram ? .asciiCapable : .phonePad)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
