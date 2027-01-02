@@ -40,7 +40,14 @@ struct RootView: View {
             started = true
         }
         .onChange(of: scenePhase) {
-            if scenePhase == .active && started { Task { await model.refresh() } }
+            if scenePhase == .active && started { Task { await model.refresh(returning: true) } }
+        }
+        // A tapped notification brings the app back too, and always fetches.
+        .onChange(of: model.openEntry) { _, entry in
+            if entry != nil && started { Task { await model.refreshSocial() } }
+        }
+        .onChange(of: model.openRecap) { _, day in
+            if day != nil && started { Task { await model.refreshSocial() } }
         }
     }
 }

@@ -41,6 +41,10 @@ final class AppModel {
     @ObservationIgnored private var refreshing: Task<Void, Never>?
     /// Bumped by each change friends' data must reflect; an answer asked for before it is dropped.
     @ObservationIgnored private var socialVersion = 0
+    /// Bumped after entries were sent: the scores count them.
+    @ObservationIgnored private var sends = 0
+    /// The last fetch of friends' data, when all of it arrived.
+    @ObservationIgnored private var fetched: (user: UserID, at: Int, day: Int, version: Int, sends: Int)?
     private var started = false
     private var profileChecked = false
     private var offline = false
@@ -681,7 +685,8 @@ final class AppModel {
         tellWidget()
     }
 
-    func refresh() async {
+    /// - Parameter returning: back in the app, where a full fetch under a minute old is not repeated.
+    func refresh(returning: Bool = false) async {
         await reconcile()
         tellWatch()
         guard let user = me else { return }
@@ -724,6 +729,7 @@ final class AppModel {
         await upload()
         await refreshDeletions(user, session: session)
         await checkAge()
+        if returning && hasFreshSocial { return }
         await refreshSocial()
     }
 
@@ -738,6 +744,12 @@ final class AppModel {
         delete(entries.filter { ids.contains($0.id) }, upload: false)
     }
 
+    private var hasFreshSocial: Bool {
+        guard let fetched, !offline, fetched.user == me, fetched.day == today,
+              fetched.version == socialVersion, fetched.sends == sends else { return false }
+        return (0..<60).contains(device.now() - fetched.at)
+    }
+
     /// A failed ask keeps the last answer.
     private func checkAge() async {
         guard let user = me, state.profile != nil else { return }
@@ -748,6 +760,7 @@ final class AppModel {
         if (band == nil) != isAgeDisputed {
             index.ageDisputed = band == nil ? user : nil
             saveIndex()
+            fetched = nil
         }
         #if WALK_BY
         if state.adult != (band == .adult) { change { $0.adult = band == .adult } }
@@ -982,6 +995,7 @@ final class AppModel {
         let backend = backend
         while let user = me, state.profile != nil {
             let version = socialVersion
+            let sends = sends
             let today = today
             let monday = weekStart(ofDay: today)
             async let friendsAnswer = try? backend.friends()
@@ -1003,6 +1017,7 @@ final class AppModel {
             let complete = friends != nil && week != nil && allTime != nil && feed != nil && reactions != nil
                 && requests != nil && blocked != nil && ticks != nil
             offline = !complete
+            fetched = complete ? (user, device.now(), today, version, sends) : nil
             // A friend who is gone: a request sent earlier is not still waiting for them.
             if let friends, !Set(state.social.friends.map(\.id)).isSubset(of: friends.map(\.id)) { forgetSentInvite() }
             changeSocial {
@@ -1204,7 +1219,10 @@ final class AppModel {
         var failed = false
         // Answers are written 20 at a time: a lost one only means sending that entry again.
         var unsaved = 0
-        defer { if unsaved > 0 { change { _ in } } }
+        defer {
+            if unsaved > 0 { change { _ in } }
+            if asked { sends += 1 }
+        }
         while !saveFailed, !switching, !isAgeHeld, me == user, await backend.currentUser() == user {
             guard !switching, !isAgeHeld, !saveFailed, me == user,
                   let entry = Self.nextToSend(state, tried: tried) else { break }
