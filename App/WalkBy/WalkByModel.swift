@@ -41,6 +41,10 @@ final class WalkByModel {
     @ObservationIgnored private let path: String
     /// Nil in the demo the UI tests run, which asks for no system permissions.
     @ObservationIgnored private let radio: WalkByRadio?
+    /// Of its own, so that the tests can hold a message back.
+    @ObservationIgnored var isSending: () -> Bool = { false }
+    /// Set while the last messages go out before walk-by switches off: the latest it may take.
+    @ObservationIgnored private var offBy: Date?
     @ObservationIgnored private var queue: [Engine.Event] = []
     @ObservationIgnored private var draining = false
     @ObservationIgnored private var radiosOn = false
@@ -68,6 +72,7 @@ final class WalkByModel {
         engine = loaded
         radio = isDemoRun ? nil : WalkByRadio(tuning: loaded.tuning)
         radio?.onEvent = { [weak self] event in self?.send(event) }
+        isSending = { [weak self] in self?.radio?.isSending == true }
         // Drops matches older than a day before the list is shown.
         send(.tick)
 
@@ -90,7 +95,11 @@ final class WalkByModel {
     var isInBackground = false {
         didSet {
             // Back later, perhaps beside someone else, it must not start by itself.
-            if isInBackground { pressWaiting = false }
+            if isInBackground {
+                pressWaiting = false
+                // Nor come back on only to switch off.
+                if offBy != nil { send(.setOn(false)) }
+            }
             follow()
         }
     }
@@ -133,6 +142,7 @@ final class WalkByModel {
 
     /// Switches on first if need be. The press waits for Bluetooth: started sooner, it would run down unheard.
     func press() {
+        offBy = nil
         pressWaiting = true
         if engine.isOn { follow() } else { send(.setOn(true)) }
     }
@@ -141,6 +151,16 @@ final class WalkByModel {
     func stop() {
         ticking?.cancel()
         send(.setOn(false))
+    }
+
+    /// Done with this match, but the other iPhone may still be waiting to hear of it: what is queued goes out
+    /// first, for at most 2 seconds. Closing, leaving the app and "Switch off" don't wait.
+    func finish() {
+        if isSending() {
+            offBy = offBy ?? Date().addingTimeInterval(2)
+        } else {
+            send(.setOn(false))
+        }
     }
 
     /// Both pressed.
@@ -168,13 +188,13 @@ final class WalkByModel {
         }
         found?.same = same
         // Opened for this one entry, so there is nobody left to look for.
-        if entry != nil { send(.setOn(false)) }
+        if entry != nil { finish() }
         // The other answer is not read out beside them.
         if same { announceResult("Marked as Mutual") }
     }
 
-    private func beat() {
-        let now = Date()
+    func beat(at now: Date = Date()) {
+        if let offBy, !isSending() || now >= offBy { send(.setOn(false)) }
         send(.tick)
         radio?.tick()
         if notice != nil, now > noticeUntil { notice = nil }
@@ -188,6 +208,7 @@ final class WalkByModel {
             if wanted { radio?.start() } else { radio?.stop() }
             UIApplication.shared.isIdleTimerDisabled = wanted
         }
+        if !engine.isOn { offBy = nil }
         if engine.pressUntil != nil || !engine.isOn { pressRanOut = false }
         // Expired.
         if let shown = found?.match, !engine.matches.contains(where: { $0.id == shown.id }) { found = nil }

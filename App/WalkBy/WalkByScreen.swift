@@ -298,7 +298,7 @@ private struct MatchPage: View {
         if walk.entry != nil && found.same == true { return close() }
         walk.found = nil
         // The next press from an entry starts from off again, with the warnings above it.
-        if walk.entry != nil { walk.send(.setOn(false)) }
+        if walk.entry != nil { walk.finish() }
     }
 
     @ViewBuilder private var footer: some View {

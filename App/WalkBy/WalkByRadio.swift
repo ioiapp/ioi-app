@@ -13,6 +13,9 @@ final class WalkByRadio: NSObject {
     /// False while iOS is still asking for permission or starting Bluetooth.
     var isReady: Bool { central?.state == .poweredOn && manager?.state == .poweredOn }
 
+    /// Something still waits for Bluetooth to take it.
+    var isSending: Bool { queues.values.contains { !$0.isEmpty } }
+
     /// A connection this phone opened.
     private struct Outgoing {
         let peripheral: CBPeripheral

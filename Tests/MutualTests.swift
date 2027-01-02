@@ -219,6 +219,54 @@ final class MutualTests: XCTestCase {
         }
     }
 
+    func testAnAnswerLetsTheLastMessageOutBeforeSwitchingOff() async throws {
+        let phone = AppDataTests.Phone()
+        let app = try await signedIn(phone)
+        let id = try logged(app)
+        let walk = try XCTUnwrap(WalkByModel(app: app, entry: id))
+        defer { walk.stop() }
+        walk.confirmAdult()
+        // In the background the radios never start, so iOS asks for nothing here.
+        walk.isInBackground = true
+        var sending = true
+        walk.isSending = { sending }
+        func answer() {
+            sending = true
+            walk.send(.setOn(true))
+            walk.matched(match(1))
+            walk.compared(same: false)
+        }
+
+        answer()
+        walk.beat()
+        XCTAssertTrue(walk.engine.isOn, "the message is still waiting")
+        sending = false
+        walk.beat()
+        XCTAssertFalse(walk.engine.isOn, "sent")
+
+        answer()
+        // "Don't mark it" also leaves the page, which must not start the wait again.
+        walk.finish()
+        XCTAssertTrue(walk.engine.isOn)
+        walk.beat(at: Date() + 2)
+        XCTAssertFalse(walk.engine.isOn, "never sent")
+
+        answer()
+        walk.send(.setOn(false))
+        XCTAssertFalse(walk.engine.isOn, "switched off by hand")
+        walk.send(.setOn(true))
+        walk.beat(at: Date() + 2)
+        XCTAssertTrue(walk.engine.isOn, "switched on again by hand")
+
+        answer()
+        walk.isInBackground = true
+        XCTAssertFalse(walk.engine.isOn, "left the app")
+
+        answer()
+        walk.stop()
+        XCTAssertFalse(walk.engine.isOn, "closed")
+    }
+
     func testAMatchWithNoEntryMarksOnlyWhatItLogs() async throws {
         let phone = AppDataTests.Phone()
         let app = try await signedIn(phone)
