@@ -16,7 +16,7 @@ Effective [DATE]. [COMPANY NAME] runs the IOI app. Contact: [SUPPORT EMAIL]. An 
 
 Your email is saved when you ask for a sign-up code, even if you don't finish. Write to us to delete it.
 
-On iOS 26 or later, Apple may share your age range with the app. The app sends only your age group to our server, to compare it with your birth date. The server doesn't store that group. It notes only if the two don't match. Your iPhone remembers if Apple's range put you under 14 or under 18, or if you typed a birth date under 14, also after you delete your account.
+On iOS 26 or later, Apple may share your age range with the app. The app sends only your age group to our server, to compare it with your birth date. The server doesn't store that group. It notes only if the two don't match. Your iPhone remembers whether Apple's range put you under 14, under 18, or 18 or over, or if you typed a birth date under 14, also after you delete your account. It sends that age group once to each account that signs in on it, and remembers which account it last did that for.
 
 ## What stays on your devices
 - Contacts you save, and whether you got one.
