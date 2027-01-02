@@ -1,7 +1,9 @@
 // Deletes the caller's account. Safe to call again after any partial failure.
 const url = Deno.env.get("SUPABASE_URL")!;
 // The new secret key where there is one; the legacy service_role key is being retired.
-const secret = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}").default;
+// Any name will do: after a leak the "default" one is replaced by a key with another name.
+const keys: Record<string, string> = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
+const secret = keys.default ?? Object.values(keys)[0];
 const key: string = secret ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 // A secret key is not a JWT, so it goes on `apikey` alone.
 const admin: Record<string, string> = secret ? { apikey: key } : { apikey: key, Authorization: `Bearer ${key}` };
