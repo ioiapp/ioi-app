@@ -216,8 +216,14 @@ private actor Flaky: Backend {
     }
     func reportAgeBand(_ band: AgeBand) async throws -> Bool { try await base.reportAgeBand(band) }
     func upsert(_ entry: SharedIOI) async throws { try await base.upsert(entry) }
+    func upsert(_ entry: SharedIOI, includePosted: Bool) async throws -> Bool {
+        try await base.upsert(entry, includePosted: includePosted)
+    }
+    func post(_ id: IOIID, operation: String) async throws -> Bool { try await base.post(id, operation: operation) }
+    func unpost(_ id: IOIID) async throws { try await base.unpost(id) }
     func delete(_ id: IOIID) async throws { try await base.delete(id) }
     func myEntries(fromDay: Int) async throws -> [SharedIOI] { try await base.myEntries(fromDay: fromDay) }
+    func myDeletedEntries(fromDay: Int) async throws -> [IOIID] { try await base.myDeletedEntries(fromDay: fromDay) }
     func createInvite() async throws -> String { try await base.createInvite() }
     func redeemInvite(code: String) async throws { try await base.redeemInvite(code: code) }
     func requests() async throws -> [Profile] { try await base.requests() }

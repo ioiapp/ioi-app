@@ -266,17 +266,47 @@ public struct SupabaseBackend: Backend {
     private static let columns = "id,owner,occurred_at,logged_at,utc_offset,approached,posted"
 
     public func upsert(_ entry: SharedIOI) async throws {
+        _ = try await upsert(entry, includePosted: true)
+    }
+
+    private struct Visibility: Decodable {
+        let posted: Bool
+    }
+
+    @discardableResult
+    public func upsert(_ entry: SharedIOI, includePosted: Bool) async throws -> Bool {
+        var row: [String: AnyJSON] = [
+            "id": .string(entry.id.raw),
+            "owner": .string(try me()),
+            "occurred_at": .integer(entry.occurredAt),
+            "logged_at": .integer(entry.loggedAt),
+            "utc_offset": .integer(entry.utcOffset),
+            "approached": .bool(entry.approached),
+        ]
+        if includePosted {
+            row["posted"] = .bool(entry.posted)
+            try await write(refusal: Self.refusesEntry) {
+                try db.from("iois").upsert(row, onConflict: "id", returning: .minimal)
+            }
+            return entry.posted
+        }
+        let saved: [Visibility] = try await run(refusal: Self.refusesEntry) {
+            try await db.from("iois").upsert(row, onConflict: "id").select("posted").execute().value
+        }
+        guard saved.count == 1 else { throw URLError(.cannotParseResponse) }
+        return saved[0].posted
+    }
+
+    public func post(_ id: IOIID, operation: String) async throws -> Bool {
+        _ = try me()
+        return try await value { try db.rpc("post_entry", params: ["entry_id": id.raw, "operation_id": operation]) }
+    }
+
+    public func unpost(_ id: IOIID) async throws {
         let owner = try me()
-        try await write(refusal: Self.refusesEntry) {
-            try db.from("iois").upsert([
-                "id": .string(entry.id.raw),
-                "owner": .string(owner),
-                "occurred_at": .integer(entry.occurredAt),
-                "logged_at": .integer(entry.loggedAt),
-                "utc_offset": .integer(entry.utcOffset),
-                "approached": .bool(entry.approached),
-                "posted": .bool(entry.posted),
-            ] as [String: AnyJSON], onConflict: "id", returning: .minimal)
+        try await write {
+            try db.from("iois").update(["posted": false], returning: .minimal)
+                .eq("owner", value: owner).eq("id", value: id.raw)
         }
     }
 
@@ -287,12 +317,12 @@ public struct SupabaseBackend: Backend {
 
     /// The server returns at most 1000 rows at a time, so read until a short page.
     /// The query must have a total order.
-    private func pages<T: Decodable & Sendable>(_ query: () -> PostgrestTransformBuilder) async throws -> [T] {
+    private func pages<T: Decodable & Sendable>(_ query: () throws -> PostgrestTransformBuilder) async throws -> [T] {
         let size = 1000
         var all: [T] = []
         while true {
             let start = all.count
-            let found: [T] = try await value { query().range(from: start, to: start + size - 1) }
+            let found: [T] = try await value { try query().range(from: start, to: start + size - 1) }
             all += found
             if found.count < size { return all }
         }
@@ -305,6 +335,17 @@ public struct SupabaseBackend: Backend {
                 .order("occurred_at", ascending: true).order("id", ascending: true)
         }
         return found.map(\.entry)
+    }
+
+    public func myDeletedEntries(fromDay: Int) async throws -> [IOIID] {
+        let owner = try me()
+        let deleted: [IOIID] = try await pages {
+            guard try me() == owner else { throw CancellationError() }
+            // The RPC supplies the order for its scalar results.
+            return try db.rpc("my_deleted_entries", params: ["from_day": fromDay])
+        }
+        guard try me() == owner else { throw CancellationError() }
+        return deleted
     }
 
     // MARK: Friends

@@ -66,7 +66,8 @@ private final class Recorder: @unchecked Sendable {
              "aud":"authenticated","created_at":"2026-12-24T12:00:00Z","updated_at":"2026-12-24T12:00:00Z"}}
             """
         case "/rest/v1/rpc/create_invite": return #""ABCDEFGHJK""#
-        case "/rest/v1/rpc/redeem_invite", "/rest/v1/rpc/answer_request": return "true"
+        case "/rest/v1/rpc/redeem_invite", "/rest/v1/rpc/answer_request", "/rest/v1/rpc/post_entry": return "true"
+        case "/rest/v1/rpc/my_deleted_entries": return "[]"
         case "/rest/v1/rpc/my_band": return #""18+""#
         case "/rest/v1/profiles": return #"[{"id":"11111111-1111-4111-8111-111111111111","name":"Ana"}]"#
         case "/rest/v1/rpc/requests", "/rest/v1/rpc/stats", "/rest/v1/rpc/blocked_profiles": return "[]"
@@ -125,8 +126,11 @@ final class SupabaseBackendTests: XCTestCase {
         let band = try await backend.myAgeBand()
         XCTAssertEqual(band, .adult)
         try await backend.upsert(XCTUnwrap(local.shared))
+        _ = try await backend.post(entryID, operation: "44444444-4444-4444-8444-444444444444")
+        try await backend.unpost(entryID)
         _ = try await backend.myEntries(fromDay: 20000)
         try await backend.delete(entryID)
+        _ = try await backend.myDeletedEntries(fromDay: 20000)
         _ = try await backend.createInvite()
         try await backend.redeemInvite(code: "ABCDEFGHJK")
         _ = try await backend.requests()
@@ -155,7 +159,8 @@ final class SupabaseBackendTests: XCTestCase {
             "POST /auth/v1/otp", "POST /auth/v1/verify",
             "POST /rest/v1/rpc/create_profile", "GET /rest/v1/profiles", "GET /rest/v1/profiles",
             "POST /rest/v1/rpc/my_band",
-            "POST /rest/v1/iois", "GET /rest/v1/iois", "DELETE /rest/v1/iois",
+            "POST /rest/v1/iois", "POST /rest/v1/rpc/post_entry", "PATCH /rest/v1/iois",
+            "GET /rest/v1/iois", "DELETE /rest/v1/iois", "POST /rest/v1/rpc/my_deleted_entries",
             "POST /rest/v1/rpc/create_invite", "POST /rest/v1/rpc/redeem_invite",
             "POST /rest/v1/rpc/requests", "POST /rest/v1/rpc/answer_request",
             "GET /rest/v1/profiles", "DELETE /rest/v1/friendships", "GET /rest/v1/iois",
@@ -172,7 +177,7 @@ final class SupabaseBackendTests: XCTestCase {
             "email", "token", "type", "create_user", "data", "gotrue_meta_security",
             // Rows and function arguments.
             "p_name", "p_birth_date", "p_os_band", "p_code", "p_from", "p_accept", "from_day", "to_day",
-            "id", "owner", "occurred_at", "logged_at", "utc_offset", "approached", "posted", "day",
+            "id", "owner", "occurred_at", "logged_at", "utc_offset", "approached", "posted", "day", "entry_id", "operation_id",
             "from_user", "kind", "user_low", "user_high", "week", "card", "blocked", "target", "ioi_id", "reason",
         ]
         for request in recorder.requests {
@@ -184,6 +189,68 @@ final class SupabaseBackendTests: XCTestCase {
             let keys = Self.keys(try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed))
             XCTAssertTrue(keys.isSubset(of: allowed), "\(request.url!.path): \(keys.subtracting(allowed))")
         }
+    }
+
+    func testUnpostOnlyPatchesVisibilityOnMyEntry() async throws {
+        let recorder = Recorder()
+        let (backend, _) = try await signedIn(recorder)
+        try await backend.unpost(entryID)
+        let request = try XCTUnwrap(recorder.requests.last)
+        XCTAssertEqual(request.httpMethod, "PATCH")
+        let url = try XCTUnwrap(request.url)
+        XCTAssertEqual(url.path, "/rest/v1/iois")
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertTrue(query.contains(URLQueryItem(name: "id", value: "eq." + entryID.raw)))
+        XCTAssertTrue(query.contains(URLQueryItem(name: "owner", value: "eq.11111111-1111-4111-8111-111111111111")))
+        let body = try XCTUnwrap(request.httpBody)
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: body), ["posted": false])
+    }
+
+    func testPostSendsTheSameKeyAgainAndReturnsCurrentVisibility() async throws {
+        let recorder = Recorder()
+        let (backend, _) = try await signedIn(recorder)
+        let key = "44444444-4444-4444-8444-444444444444"
+        for posted in [true, false] {
+            recorder.answer("/rest/v1/rpc/post_entry", status: 200, body: String(posted))
+            let visible = try await backend.post(entryID, operation: key)
+            XCTAssertEqual(visible, posted)
+            let body = try XCTUnwrap(recorder.requests.last?.httpBody)
+            XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: body),
+                           ["entry_id": entryID.raw, "operation_id": key])
+        }
+    }
+
+    func testAnswerUpsertOmitsStalePostedValue() async throws {
+        let recorder = Recorder()
+        let (backend, _) = try await signedIn(recorder)
+        let entry = SharedIOI(id: entryID, occurredAt: 1, loggedAt: 1, utcOffset: 0,
+                              approached: true, posted: true)
+
+        recorder.answer("/rest/v1/iois", status: 200, body: #"[{"posted":false}]"#)
+        let visible = try await backend.upsert(entry, includePosted: false)
+        XCTAssertFalse(visible)
+
+        let requests = recorder.requests.dropFirst()
+        XCTAssertEqual(requests.count, 1)
+        let request = try XCTUnwrap(requests.first)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/rest/v1/iois")
+        let url = try XCTUnwrap(request.url)
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertTrue(query.contains(URLQueryItem(name: "on_conflict", value: "id")))
+        XCTAssertTrue(query.contains(URLQueryItem(name: "select", value: "posted")))
+        XCTAssertTrue(request.value(forHTTPHeaderField: "Prefer")?.contains("resolution=merge-duplicates") == true)
+        let data = try XCTUnwrap(request.httpBody)
+        let row = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(Set(row.keys), ["id", "owner", "occurred_at", "logged_at", "utc_offset", "approached"])
+        XCTAssertEqual(row["id"] as? String, entryID.raw)
+        XCTAssertEqual(row["approached"] as? Bool, true)
+
+        recorder.answer("/rest/v1/iois", status: 200, body: "")
+        try await backend.upsert(entry)
+        let fullData = try XCTUnwrap(recorder.requests.last?.httpBody)
+        let fullRow = try XCTUnwrap(JSONSerialization.jsonObject(with: fullData) as? [String: Any])
+        XCTAssertEqual(fullRow["posted"] as? Bool, true)
     }
 
     /// The auth library hides a refused logout, so the session is checked first.
@@ -488,6 +555,58 @@ final class SupabaseBackendTests: XCTestCase {
         XCTAssertEqual(feed.first?.entry.id.raw, "e1000", "newest first")
         let reactions = try await backend.reactions(fromDay: 0)
         XCTAssertEqual(reactions.count, 1001)
+    }
+
+    private static let deletedEntriesPath = "/rest/v1/rpc/my_deleted_entries"
+
+    private static func deletedEntryIDs(_ range: Range<Int>) -> [IOIID] {
+        range.map { IOIID(raw: String(format: "11111111-1111-4111-8111-%012d", $0)) }
+    }
+
+    private func deletedEntriesBackend(_ recorder: Recorder, secondPageStatus: Int = 200) async throws -> SupabaseBackend {
+        let backend = SupabaseBackend(url: URL(string: "https://project.example.com")!,
+                                      publishableKey: "sb_publishable_test", storage: MemoryStorage()) { request in
+            let recorded = recorder.fetch(request)
+            guard let url = request.url, url.path == Self.deletedEntriesPath else { return recorded }
+            let firstPage = recorder.requests.filter { $0.url?.path == Self.deletedEntriesPath }.count == 1
+            let status = firstPage ? 200 : secondPageStatus
+            let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil,
+                                           headerFields: ["Content-Type": "application/json"])!
+            let body = status == 200
+                ? try JSONEncoder().encode(Self.deletedEntryIDs(firstPage ? 0..<1000 : 1000..<1001))
+                : Data(#"{"code":"57P01","message":"server unavailable"}"#.utf8)
+            return (body, response)
+        }
+        _ = try await backend.verify(email: "ana@example.com", code: "123456")
+        return backend
+    }
+
+    func testDeletedEntriesReadEveryPage() async throws {
+        let recorder = Recorder()
+        let backend = try await deletedEntriesBackend(recorder)
+        let deleted = try await backend.myDeletedEntries(fromDay: 20800)
+
+        XCTAssertEqual(deleted, Self.deletedEntryIDs(0..<1001))
+        let requests = recorder.requests.filter { $0.url?.path == Self.deletedEntriesPath }
+        XCTAssertEqual(requests.map(\.httpMethod), ["POST", "POST"])
+        for (request, offset) in zip(requests, ["0", "1000"]) {
+            let url = try XCTUnwrap(request.url)
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            XCTAssertTrue(query.contains(URLQueryItem(name: "offset", value: offset)))
+            XCTAssertTrue(query.contains(URLQueryItem(name: "limit", value: "1000")))
+            let body = try XCTUnwrap(request.httpBody)
+            XCTAssertEqual(try JSONDecoder().decode([String: Int].self, from: body), ["from_day": 20800])
+        }
+    }
+
+    func testDeletedEntriesThrowWhenTheSecondPageFails() async throws {
+        let recorder = Recorder()
+        let backend = try await deletedEntriesBackend(recorder, secondPageStatus: 503)
+        let error = await thrown { _ = try await backend.myDeletedEntries(fromDay: 20800) }
+
+        XCTAssertNotNil(error)
+        let requests = recorder.requests.filter { $0.url?.path == Self.deletedEntriesPath }
+        XCTAssertEqual(requests.count, 2)
     }
 
     func testServerErrorsMapToBackendError() async throws {

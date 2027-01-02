@@ -22,6 +22,7 @@ final class AppModel {
     @ObservationIgnored private var indexUnsaved = false
     @ObservationIgnored private var loadedFolder: String?
     @ObservationIgnored private var switching = false
+    @ObservationIgnored private var sessionVersion = 0
     /// The sign-out of a session that must not be used, while it runs.
     @ObservationIgnored private var ending: Task<Void, Never>?
     @ObservationIgnored private var deletionsAsked = 0
@@ -130,8 +131,9 @@ final class AppModel {
 
     /// The next one to send: deletions first, so a freed place in the day is free on the server too.
     private nonisolated static func nextToSend(_ state: AccountState, tried: [IOIID: Entry]) -> Entry? {
-        state.entries
-            .filter { state.dirty.contains($0.id) && tried[$0.id] != $0 }
+        let pending = state.pending
+        return state.entries
+            .filter { pending.contains($0.id) && tried[$0.id] != $0 }
             .min { ($0.deleted ? 0 : 1, $0.occurredAt) < ($1.deleted ? 0 : 1, $1.occurredAt) }
     }
 
@@ -212,7 +214,8 @@ final class AppModel {
     }
 
     var sync: SyncStatus {
-        SyncStatus(waiting: hidden ? [] : state.dirty, refused: hidden ? [] : state.refused.sorted { $0.raw < $1.raw },
+        SyncStatus(waiting: hidden ? [] : state.pending.union(state.retryPost ?? []),
+                   refused: hidden ? [] : state.refused.sorted { $0.raw < $1.raw },
                    isSyncing: uploading != nil, offline: offline, saveFailed: saveFailed, lastSynced: lastSynced)
     }
 
@@ -396,23 +399,42 @@ final class AppModel {
 
     func delete(_ id: IOIID) {
         guard let entry = editable(id) else { return }
+        delete([entry], upload: true)
+    }
+
+    private func delete(_ removed: [Entry], upload: Bool) {
+        guard !removed.isEmpty else { return }
+        let ids = Set(removed.map(\.id))
         // Before the save: killed right after it, the app would leave a prompt for a deleted entry.
-        device.removeNotification(id)
-        dropEveningNote(of: entry)
-        update(id, upload: true) {
-            $0.deleted = true
-            $0.selfieFile = nil
-            $0.selfieAt = nil
+        for id in ids { device.removeNotification(id) }
+        dropEveningNotes(for: removed, ids: ids)
+        // A refresh can bring a year of deletions together. Save the log once.
+        let saved = change { state in
+            for i in state.entries.indices where ids.contains(state.entries[i].id) {
+                state.entries[i].deleted = true
+                state.entries[i].selfieFile = nil
+                state.entries[i].selfieAt = nil
+            }
+            state.retryPost?.subtract(ids)
+            state.hiding?.subtract(ids)
+            for id in ids { state.postKeys?[id] = nil }
+            if upload {
+                state.dirty.formUnion(ids)
+                state.refused.subtract(ids)
+            }
         }
-        // Unsaved, the entry would be back after a relaunch: keep what belongs to it. `purge` gets the contact later.
-        removeSelfie(entry)
-        if !saveFailed {
-            setContact(nil, for: id)
-            setAwkwardness(nil, for: id)
-            saveMutual(id, false)
+        // Unsaved, the entries would be back after a relaunch. Keep their files until the next save.
+        for entry in removed {
+            removeSelfie(entry)
+            if saved {
+                setContact(nil, for: entry.id)
+                setAwkwardness(nil, for: entry.id)
+                saveMutual(entry.id, false)
+            }
         }
-        if openEntry == id { openEntry = nil }
+        if let openEntry, ids.contains(openEntry) { self.openEntry = nil }
         tellWatch()
+        if upload { kick() }
     }
 
     /// Shows that day's entries to friends, as they are now.
@@ -424,8 +446,9 @@ final class AppModel {
         let saved = change { state in
             for i in state.entries.indices where !state.entries[i].deleted && self.day(of: state.entries[i]) == day {
                 state.entries[i].posted = true
-                state.dirty.insert(state.entries[i].id)
-                state.posting = (state.posting ?? []).union([state.entries[i].id])
+                let id = state.entries[i].id
+                if state.refused.contains(id) { state.dirty.insert(id) }
+                state.queuePost(id, operation: device.makeID())
             }
             state.unposting?.remove(day)
         }
@@ -441,7 +464,7 @@ final class AppModel {
     /// Whether all of that day is posted. With an entry added since, there is something to post again.
     func isPosted(day: Int) -> Bool {
         let mine = Self.entries(entries, on: day)
-        return !mine.isEmpty && mine.allSatisfy(\.posted)
+        return !mine.isEmpty && mine.allSatisfy { $0.posted && state.retryPost?.contains($0.id) != true }
     }
 
     /// Whether friends can get any of that day, so it can be taken back.
@@ -453,7 +476,8 @@ final class AppModel {
         let user = me
         let before = state
         let saved = change { state in
-            for i in state.entries.indices where state.entries[i].posted && self.day(of: state.entries[i]) == day {
+            for i in state.entries.indices where !state.entries[i].deleted && state.entries[i].posted
+                && self.day(of: state.entries[i]) == day {
                 Self.unpost(i, in: &state)
             }
             state.unposting = (state.unposting ?? []).union([day])
@@ -469,13 +493,14 @@ final class AppModel {
         guard me == user, state.unposting?.contains(day) != true else { return .waiting }
         // One the server never took has nothing to hide.
         let ids = Set(Self.entries(state.entries, on: day).filter { !$0.posted }.map(\.id))
-        return ids.subtracting(early).isDisjoint(with: state.dirty) ? .done : .waiting
+        return ids.subtracting(early).isDisjoint(with: state.pending) ? .done : .waiting
     }
 
     private nonisolated static func unpost(_ i: Int, in state: inout AccountState) {
         state.entries[i].posted = false
-        state.dirty.insert(state.entries[i].id)
-        state.posting?.remove(state.entries[i].id)
+        state.hiding = (state.hiding ?? []).union([state.entries[i].id])
+        state.postKeys?[state.entries[i].id] = nil
+        state.retryPost?.remove(state.entries[i].id)
     }
 
     /// One entry, or deletion of one, sent by the watch. It is confirmed to the watch only once saved
@@ -633,8 +658,13 @@ final class AppModel {
     /// A day with nothing left on it has no film to announce. Called before the deletion is saved, so a
     /// kill just after can't leave the note behind.
     private func dropEveningNote(of entry: Entry) {
-        let day = day(of: entry)
-        if Self.entries(entries.filter { $0.id != entry.id }, on: day).isEmpty { device.eveningNote(day: day, at: nil) }
+        dropEveningNotes(for: [entry], ids: [entry.id])
+    }
+
+    private func dropEveningNotes(for removed: [Entry], ids: Set<IOIID>) {
+        var days = Set(removed.map { day(of: $0) })
+        for entry in entries where !ids.contains(entry.id) { days.remove(day(of: entry)) }
+        for day in days { device.eveningNote(day: day, at: nil) }
     }
 
     // MARK: - Account
@@ -655,6 +685,7 @@ final class AppModel {
         await reconcile()
         tellWatch()
         guard let user = me else { return }
+        let session = sessionVersion
         let asked = switching ? nil : deletionsAsked
         do {
             let profile = try await backend.myProfile()
@@ -691,8 +722,20 @@ final class AppModel {
             offline = true
         }
         await upload()
+        await refreshDeletions(user, session: session)
         await checkAge()
         await refreshSocial()
+    }
+
+    private func refreshDeletions(_ user: UserID, session: Int) async {
+        guard !switching, !isAgeHeld, me == user, sessionVersion == session, state.profile != nil,
+              let first = entries.map({ day(of: $0) }).min() else { return }
+        // Offset pages can shift. Only the deletion history proves a removal, and older servers may not expose it.
+        guard let removed = try? await backend.myDeletedEntries(fromDay: first), !removed.isEmpty,
+              await backend.currentUser() == user, me == user, sessionVersion == session,
+              !switching, !isAgeHeld, !Task.isCancelled, load() else { return }
+        let ids = Set(removed).subtracting(state.pending).subtracting(state.refused)
+        delete(entries.filter { ids.contains($0.id) }, upload: false)
     }
 
     /// A failed ask keeps the last answer.
@@ -1163,33 +1206,31 @@ final class AppModel {
         var unsaved = 0
         defer { if unsaved > 0 { change { _ in } } }
         while !saveFailed, !switching, !isAgeHeld, me == user, await backend.currentUser() == user {
-            guard let entry = Self.nextToSend(state, tried: tried), !switching, me == user else { break }
+            guard !switching, !isAgeHeld, !saveFailed, me == user,
+                  let entry = Self.nextToSend(state, tried: tried) else { break }
             tried[entry.id] = entry
             asked = true
+            let hide = !entry.deleted && state.hiding?.contains(entry.id) == true
+            let post = state.dirty.contains(entry.id) ? nil : state.postKeys?[entry.id]
+            var visible = entry.posted
             var refused = false
             // Only the latest answer counts: after a lost one the server may have it.
             early.remove(entry.id)
             do {
-                if let shared = entry.shared {
-                    // Only this entry's answers changed here. Another phone may have taken the post back since.
-                    if shared.posted, state.posting?.contains(entry.id) != true {
-                        let mine = try await backend.myEntries(fromDay: day(of: entry))
-                        guard me == user else { return }
-                        if mine.first(where: { $0.id == entry.id })?.posted == false {
-                            guard change({ state in
-                                guard state.posting?.contains(entry.id) != true,
-                                      let i = state.entries.firstIndex(where: { $0.id == entry.id }) else { return }
-                                Self.unpost(i, in: &state)
-                            }) else { return }
-                            tried[entry.id] = nil
-                            continue
-                        }
-                    }
-                    try await backend.upsert(shared)
+                if hide {
+                    try await backend.unpost(entry.id)
+                } else if let post, !entry.deleted {
+                    visible = try await backend.post(entry.id, operation: post)
+                } else if let shared = entry.shared {
+                    visible = try await backend.upsert(shared, includePosted: false)
                 } else {
                     try await backend.delete(entry.id)
                 }
             } catch BackendError.rejected {
+                if hide {
+                    failed = true
+                    continue
+                }
                 refused = true
             } catch BackendError.signedOut {
                 return
@@ -1208,12 +1249,32 @@ final class AppModel {
             // Accepted or refused for good, so not held back: changed and changed back meanwhile, it goes again.
             tried[entry.id] = nil
             guard me == user, load() else { return }
-            if state.entries.first(where: { $0.id == entry.id })?.posted == entry.posted { state.posting?.remove(entry.id) }
-            // Edited while it was being sent: it stays queued.
-            guard state.entries.first(where: { $0.id == entry.id })?.shared == entry.shared else { continue }
-            state.dirty.remove(entry.id)
+            guard let i = state.entries.firstIndex(where: { $0.id == entry.id }) else { continue }
+            if hide {
+                state.hiding?.remove(entry.id)
+            } else if let post {
+                guard state.postKeys?[entry.id] == post else { continue }
+                state.postKeys?[entry.id] = nil
+                state.entries[i].posted = visible && !refused
+            } else {
+                // Edited while it was being sent: it stays queued.
+                guard state.entries[i].shared?.approached == entry.shared?.approached else { continue }
+                state.dirty.remove(entry.id)
+                if entry.deleted {
+                    state.hiding?.remove(entry.id)
+                    state.retryPost?.remove(entry.id)
+                }
+                if refused || entry.deleted {
+                    state.postKeys?[entry.id] = nil
+                } else if state.postKeys?[entry.id] == nil, state.hiding?.contains(entry.id) != true,
+                          state.retryPost?.contains(entry.id) != true {
+                    state.entries[i].posted = visible
+                }
+            }
             // An edited entry can be accepted after an earlier refusal.
-            if refused && !entry.deleted { state.refused.insert(entry.id) } else { state.refused.remove(entry.id) }
+            if !hide {
+                if refused && !entry.deleted { state.refused.insert(entry.id) } else { state.refused.remove(entry.id) }
+            }
             unsaved += 1
             if unsaved == 20 {
                 change { _ in }
@@ -1290,6 +1351,7 @@ final class AppModel {
     }
 
     private func switchTo(_ user: UserID) {
+        sessionVersion += 1
         load()
         if index.deleting != user {
             eraseIfAbandoned()
@@ -1317,6 +1379,7 @@ final class AppModel {
     }
 
     private func forgetSession() {
+        sessionVersion += 1
         // Before `signedIn` is saved, so a kill in between is retried.
         eraseIfAbandoned()
         // A prompt would now open nothing.
@@ -1363,6 +1426,7 @@ final class AppModel {
             if loadedFolder != folder {
                 if let saved = try read(AccountState.self, "\(folder)/state") {
                     state = saved
+                    state.upgradePosts()
                 } else {
                     // New or damaged: the server may still have entries.
                     state = AccountState(needsRestore: true)
@@ -1390,14 +1454,21 @@ final class AppModel {
         } else {
             do {
                 var mine = try read(AccountState.self, "\(home)/state") ?? AccountState(needsRestore: true)
-                for var entry in try read(AccountState.self, "local/state")?.entries ?? []
+                mine.upgradePosts()
+                var local = try read(AccountState.self, "local/state") ?? AccountState()
+                local.upgradePosts()
+                for var entry in local.entries
                     where !mine.entries.contains(where: { $0.id == entry.id }) {
                     if canLog(at: entry.occurredAt, utcOffset: entry.utcOffset, existing: mine.entries) != .ok {
                         entry.deleted = true
                         device.removeNotification(entry.id)
                     } else if !entry.deleted {
                         mine.dirty.insert(entry.id)
-                        if entry.posted { mine.posting = (mine.posting ?? []).union([entry.id]) }
+                        if let operation = local.postKeys?[entry.id] {
+                            mine.queuePost(entry.id, operation: operation)
+                        } else if entry.posted {
+                            mine.retryPost = (mine.retryPost ?? []).union([entry.id])
+                        }
                     }
                     mine.entries.append(entry)
                 }

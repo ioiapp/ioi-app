@@ -90,7 +90,20 @@ public actor FakeBackend: Backend {
     }
 
     public func upsert(_ entry: SharedIOI) async throws {
-        try await server.upsert(me(), entry)
+        _ = try await server.upsert(me(), entry, includePosted: true)
+    }
+
+    @discardableResult
+    public func upsert(_ entry: SharedIOI, includePosted: Bool) async throws -> Bool {
+        try await server.upsert(me(), entry, includePosted: includePosted)
+    }
+
+    public func post(_ id: IOIID, operation: String) async throws -> Bool {
+        try await server.post(me(), id, operation: operation)
+    }
+
+    public func unpost(_ id: IOIID) async throws {
+        try await server.unpost(me(), id)
     }
 
     public func delete(_ id: IOIID) async throws {
@@ -99,6 +112,10 @@ public actor FakeBackend: Backend {
 
     public func myEntries(fromDay: Int) async throws -> [SharedIOI] {
         try await server.myEntries(me(), fromDay: fromDay)
+    }
+
+    public func myDeletedEntries(fromDay: Int) async throws -> [IOIID] {
+        try await server.myDeletedEntries(me(), fromDay: fromDay)
     }
 
     public func createInvite() async throws -> String {

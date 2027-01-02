@@ -50,7 +50,8 @@ public actor FakeServer {
     private var disputed: Set<UserID> = []
     private var rows: [IOIID: (owner: UserID, entry: SharedIOI)] = [:]
     /// Ids of entries each person deleted: they are not accepted again.
-    private var deleted: [UserID: Set<IOIID>] = [:]
+    private var deleted: [UserID: [IOIID: Int]] = [:]
+    private var posts: [IOIID: Set<String>] = [:]
     private var friendships: [Set<UserID>: AgeBand] = [:]
     private var pending: Set<Link> = []
     private var blocks: [Link: String] = [:]  // blocker -> blocked, and the name the blocker knew
@@ -96,6 +97,7 @@ public actor FakeServer {
         accounts = accounts.filter { $0.value != me }
         people[me] = nil
         disputed.remove(me)
+        for (id, row) in rows where row.owner == me { posts[id] = nil }
         rows = rows.filter { $0.value.owner != me }
         deleted[me] = nil
         friendships = friendships.filter { !$0.key.contains(me) }
@@ -247,7 +249,7 @@ public actor FakeServer {
 
     // MARK: Entries
 
-    func upsert(_ me: UserID, _ entry: SharedIOI) throws {
+    func upsert(_ me: UserID, _ entry: SharedIOI, includePosted: Bool) throws -> Bool {
         try check(me)
         // The database fails this in a way that is retried, not refused.
         guard people[me] != nil else { throw FakeBackend.Unavailable() }
@@ -255,15 +257,15 @@ public actor FakeServer {
             guard existing.owner == me else { throw BackendError.rejected }
             // Times are written once; a resend changes only the two flags.
             let old = existing.entry
+            let posted = includePosted ? entry.posted : old.posted
             rows[entry.id] = (me, SharedIOI(id: old.id, occurredAt: old.occurredAt, loggedAt: old.loggedAt,
-                                            utcOffset: old.utcOffset, approached: entry.approached,
-                                            posted: entry.posted))
-            return
+                                            utcOffset: old.utcOffset, approached: entry.approached, posted: posted))
+            return posted
         }
         // Only new ids are checked against the clock and the daily cap.
         let latest = now() + 600
         let day = Self.day(of: entry)
-        guard !(deleted[me]?.contains(entry.id) ?? false) else { throw BackendError.rejected }
+        guard deleted[me]?[entry.id] == nil else { throw BackendError.rejected }
         guard entry.occurredAt <= latest, entry.loggedAt <= latest else { throw BackendError.notYet }
         guard (-12 * 3600...14 * 3600).contains(entry.utcOffset),
               mine(me).filter({ Self.day(of: $0) == day }).count < 10
@@ -274,14 +276,38 @@ public actor FakeServer {
         // Retried, not refused: it is accepted later.
         guard recent.count < 300 else { throw FakeBackend.Unavailable() }
         newEntries[me] = (recent.since, recent.count + 1)
-        rows[entry.id] = (me, entry)
+        let stored = includePosted ? entry : SharedIOI(id: entry.id, occurredAt: entry.occurredAt,
+                                                       loggedAt: entry.loggedAt, utcOffset: entry.utcOffset,
+                                                       approached: entry.approached, posted: false)
+        rows[entry.id] = (me, stored)
+        return stored.posted
+    }
+
+    func post(_ me: UserID, _ id: IOIID, operation: String) throws -> Bool {
+        try check(me)
+        guard let row = rows[id], row.owner == me else { throw BackendError.rejected }
+        guard posts[id, default: []].insert(operation).inserted else { return row.entry.posted }
+        setPosted(true, on: row.entry, owner: me)
+        return true
+    }
+
+    func unpost(_ me: UserID, _ id: IOIID) throws {
+        try check(me)
+        guard let row = rows[id], row.owner == me else { return }
+        setPosted(false, on: row.entry, owner: me)
+    }
+
+    private func setPosted(_ posted: Bool, on old: SharedIOI, owner: UserID) {
+        rows[old.id] = (owner, SharedIOI(id: old.id, occurredAt: old.occurredAt, loggedAt: old.loggedAt,
+                                        utcOffset: old.utcOffset, approached: old.approached, posted: posted))
     }
 
     func delete(_ me: UserID, _ id: IOIID) throws {
         try check(me)
-        guard rows[id]?.owner == me else { return }
+        guard let row = rows[id], row.owner == me else { return }
+        posts[id] = nil
         rows[id] = nil
-        deleted[me, default: []].insert(id)
+        deleted[me, default: [:]][id] = Self.day(of: row.entry)
     }
 
     private func mine(_ user: UserID) -> [SharedIOI] {
@@ -293,6 +319,14 @@ public actor FakeServer {
         return mine(me)
             .filter { Self.day(of: $0) >= fromDay }
             .sorted { ($0.occurredAt, $0.id.raw) < ($1.occurredAt, $1.id.raw) }
+    }
+
+    func myDeletedEntries(_ me: UserID, fromDay: Int) throws -> [IOIID] {
+        try check(me)
+        return (deleted[me] ?? [:])
+            .filter { $0.value >= fromDay }
+            .map(\.key)
+            .sorted { $0.raw < $1.raw }
     }
 
     // MARK: Friends

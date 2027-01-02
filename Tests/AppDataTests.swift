@@ -636,7 +636,8 @@ final class AppDataTests: XCTestCase {
         await model.postDay(model.today)
         await model.refreshSocial()
         try await model.report(UserID(raw: "bob"), entries: [id], reason: .spam)
-        XCTAssertTrue(phone.backend.upserts.contains { $0.1.approached && $0.1.posted })
+        XCTAssertEqual(phone.backend.server[UserID(raw: "alice")]?[id]?.approached, true)
+        XCTAssertEqual(phone.backend.server[UserID(raw: "alice")]?[id]?.posted, true)
         XCTAssertFalse(phone.backend.sent.contains { $0.contains("canary") })
         XCTAssertFalse(String(reflecting: model.recap(day: model.today)).contains("canary"))
         let holding = phone.disk.files.filter { String(decoding: $0.value, as: UTF8.self).contains("canary") }
@@ -733,6 +734,169 @@ final class AppDataTests: XCTestCase {
         return model
     }
 
+    func testRefreshRemovesWhatAnotherPhoneDeletedAndItsPrivateData() async throws {
+        let phone = Phone()
+        let model = await phone.launch()
+        try await phone.signIn(model)
+        let id = logged(model.log())
+        XCTAssertTrue(model.guess(id, expected: 3))
+        XCTAssertTrue(model.answer(id, approached: .yes))
+        XCTAssertTrue(model.rate(id, was: 2))
+        XCTAssertEqual(model.setContact(id, .instagram, "sam"), .saved)
+        XCTAssertTrue(model.setSelfie(id, jpeg: [1]))
+        #if WALK_BY
+        XCTAssertTrue(model.setMutual(id, true))
+        #endif
+        model.openEntry = id
+        await model.upload()
+        let other = try await second(phone)
+        other.delete(id)
+        await other.upload()
+
+        phone.backend.failing = ["myDeletedEntries"]
+        await model.refresh()
+        XCTAssertEqual(model.entries.map(\.id), [id])
+        XCTAssertNotNil(model.contact(id))
+        #if WALK_BY
+        XCTAssertTrue(model.isMutual(id))
+        #endif
+        phone.backend.failing = []
+        await model.refresh()
+        XCTAssertTrue(model.entries.isEmpty)
+        XCTAssertNil(model.contact(id))
+        XCTAssertNil(model.awkwardness(id))
+        XCTAssertFalse(model.isMutual(id))
+        XCTAssertTrue(phone.disk.list("accounts/alice/selfies").isEmpty)
+        XCTAssertTrue(phone.device.unnotified.contains(id))
+        XCTAssertNil(model.openEntry)
+        XCTAssertEqual(phone.device.watch.last?.count, 0)
+        XCTAssertTrue(model.sync.waiting.isEmpty)
+        XCTAssertEqual(phone.backend.deletes, [id])
+        let again = await phone.launch()
+        XCTAssertTrue(again.entries.isEmpty)
+    }
+
+    func testRemoteDeletionsOnOneDayClearItsNoteAndRetryLockedFiles() async throws {
+        let phone = Phone()
+        let model = await phone.launch()
+        try await phone.signIn(model)
+        await model.setEveningNote(true)
+        let first = logged(model.log())
+        XCTAssertTrue(model.guess(first, expected: 3))
+        let secondID = logged(model.log(at: phone.device.time - 60))
+        await model.upload()
+        let other = try await second(phone)
+        other.delete(first)
+        other.delete(secondID)
+        await other.upload()
+
+        let path = "accounts/alice/awkwardness"
+        let before = try XCTUnwrap(phone.disk.files[path])
+        phone.disk.locked = [path]
+        await model.refresh()
+        XCTAssertTrue(model.entries.isEmpty)
+        XCTAssertTrue(phone.device.evening.isEmpty)
+        XCTAssertEqual(phone.disk.files[path], before)
+        phone.disk.locked = []
+        await model.upload()
+        XCTAssertNil(model.awkwardness(first))
+    }
+
+    func testMissingRowsAndUnsentEntriesSurviveAnotherPhonesDeletion() async throws {
+        let phone = Phone()
+        let model = await phone.launch()
+        try await phone.signIn(model)
+        let gone = logged(model.log())
+        let missing = logged(model.log(at: phone.device.time - 60))
+        await model.upload()
+        let other = try await second(phone)
+        other.delete(gone)
+        await other.upload()
+        phone.backend.server[UserID(raw: "alice")]?[missing] = nil
+
+        let refused = logged(model.log(at: phone.device.time - 120))
+        phone.backend.rejected = [refused]
+        await model.upload()
+        phone.backend.failing = ["upsert"]
+        let waiting = logged(model.log(at: phone.device.time - 180))
+        await model.refresh()
+        XCTAssertEqual(Set(model.entries.map(\.id)), [missing, refused, waiting])
+        XCTAssertEqual(model.sync.waiting, [waiting])
+        XCTAssertEqual(model.sync.refused, [refused])
+    }
+
+    func testLegacyQueuedPostWaitsForAnExplicitRetryAcrossLaunches() async throws {
+        let phone = Phone()
+        var model = await phone.launch()
+        try await phone.signIn(model)
+        let id = logged(model.log())
+        await model.upload()
+        let path = "accounts/alice/state"
+        let bytes = try XCTUnwrap(phone.disk.files[path])
+        var saved = try XCTUnwrap(phone.coder.decode(AccountState.self, from: bytes))
+        saved.entries[0].posted = true
+        saved.dirty = [id]
+        saved.retryPost = nil
+        saved.postKeys = nil
+        phone.disk.files[path] = try phone.coder.encode(saved)
+
+        for _ in 0..<2 {
+            model = await phone.launch()
+            XCTAssertEqual(phone.backend.server[UserID(raw: "alice")]?[id]?.posted, false)
+            XCTAssertEqual(model.sync.waiting, [id])
+            XCTAssertFalse(model.isPosted(day: model.today))
+        }
+        await model.postDay(model.today)
+        XCTAssertEqual(phone.backend.server[UserID(raw: "alice")]?[id]?.posted, true)
+        XCTAssertTrue(model.sync.waiting.isEmpty)
+    }
+
+    func testLostPostAnswerCannotUndoAnotherPhonesUnpostAfterRelaunch() async throws {
+        let phone = Phone()
+        var model = await phone.launch()
+        try await phone.signIn(model)
+        let id = logged(model.log())
+        await model.upload()
+        let day = model.today
+        phone.backend.failing = ["postReply"]
+        await model.postDay(day)
+        XCTAssertEqual(model.sync.waiting, [id])
+        let other = try await second(phone)
+        XCTAssertTrue(other.isPosted(day: day))
+        let result = await other.unpostDay(day)
+        XCTAssertEqual(result, .done)
+
+        phone.backend.failing = []
+        model = await phone.launch()
+        await model.upload()
+        XCTAssertEqual(model.sync.waiting, [])
+        XCTAssertFalse(model.isSharing(day: day))
+        XCTAssertEqual(phone.backend.server[UserID(raw: "alice")]?[id]?.posted, false)
+        await model.postDay(day)
+        XCTAssertEqual(phone.backend.server[UserID(raw: "alice")]?[id]?.posted, true)
+    }
+
+    func testTakingBackADayLeavesAnotherPhonesAnswerAlone() async throws {
+        let phone = Phone()
+        let model = await phone.launch()
+        try await phone.signIn(model)
+        _ = logged(model.log())
+        let day = model.today
+        await model.postDay(day)
+        let id = logged(model.log(at: phone.device.time - 600))
+        await model.upload()
+        let other = try await second(phone)
+        XCTAssertTrue(other.answer(id, approached: .yes))
+        await other.postDay(day)
+        let before = phone.backend.upserts.count
+        let result = await model.unpostDay(day)
+        XCTAssertEqual(result, .done)
+        let saved = phone.backend.server[UserID(raw: "alice")]?[id]
+        XCTAssertEqual(saved?.posted, false)
+        XCTAssertEqual(saved?.approached, true)
+        XCTAssertEqual(phone.backend.upserts.count, before)
+    }
+
     func testStoppingSharingCoversWhatAnotherPhoneAdded() async throws {
         let alice = UserID(raw: "alice")
         let phone = Phone()
@@ -773,19 +937,23 @@ final class AppDataTests: XCTestCase {
         await model.postDay(day)
         let other = try await second(phone)
         XCTAssertTrue(other.isPosted(day: day))
-        let result = await model.unpostDay(day)
-        XCTAssertEqual(result, .done)
-        // Not sent while it can't be told whether the post still stands.
-        phone.backend.failing = ["myEntries"]
+        phone.backend.duringUpsert = {
+            phone.backend.duringUpsert = nil
+            let result = await model.unpostDay(day)
+            XCTAssertEqual(result, .done)
+        }
         other.answer(id, approached: .yes)
         await other.upload()
         XCTAssertEqual(phone.backend.server[alice]?[id]?.posted, false)
-        XCTAssertEqual(other.sync.waiting, [id])
-        phone.backend.failing = []
-        await other.upload()
-        XCTAssertEqual(phone.backend.server[alice]?[id]?.posted, false)
         XCTAssertEqual(phone.backend.server[alice]?[id]?.approached, true)
+        XCTAssertEqual(other.sync.waiting, [])
         XCTAssertFalse(other.isSharing(day: day))
+        // Even a failed restore cannot hold back an answer.
+        phone.backend.failing = ["myEntries"]
+        other.answer(id, approached: .no)
+        await other.upload()
+        XCTAssertEqual(phone.backend.server[alice]?[id]?.approached, false)
+        XCTAssertEqual(other.sync.waiting, [])
         // Asked for there, it is posted.
         await other.postDay(day)
         XCTAssertEqual(phone.backend.server[alice]?[id]?.posted, true)

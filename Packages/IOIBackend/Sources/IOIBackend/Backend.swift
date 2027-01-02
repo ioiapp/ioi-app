@@ -83,8 +83,17 @@ public protocol Backend: Sendable {
     func reportAgeBand(_ band: AgeBand) async throws -> Bool
 
     func upsert(_ entry: SharedIOI) async throws
+    /// Without posted, an insert is private and an edit leaves visibility alone.
+    /// Returns the visibility at the write, so the phone needn't guess or ask again.
+    @discardableResult
+    func upsert(_ entry: SharedIOI, includePosted: Bool) async throws -> Bool
+    /// Returns the current visibility. A repeated operation never changes it.
+    func post(_ id: IOIID, operation: String) async throws -> Bool
+    func unpost(_ id: IOIID) async throws
     func delete(_ id: IOIID) async throws
     func myEntries(fromDay: Int) async throws -> [SharedIOI]
+    /// Only confirmed deletions, after every page has arrived.
+    func myDeletedEntries(fromDay: Int) async throws -> [IOIID]
 
     func createInvite() async throws -> String
     func redeemInvite(code: String) async throws

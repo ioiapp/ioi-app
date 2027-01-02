@@ -57,6 +57,63 @@ private func failure(_ body: () async throws -> Void) async -> BackendError? {
 }
 
 final class FakeBackendTests: XCTestCase {
+    func testMyDeletedEntriesAreInclusiveOrderedAndPrivate() async throws {
+        let world = World()
+        let (a, _) = try await world.user("ana")
+        let (b, _) = try await world.user("ben")
+        try await a.upsert(ioi("z", at: noon))
+        try await a.upsert(ioi("a", at: noon))
+        try await a.upsert(ioi("old", at: noon - day))
+        try await b.upsert(ioi("other", at: noon))
+        try await a.delete(IOIID(raw: "z"))
+        try await a.delete(IOIID(raw: "a"))
+        try await a.delete(IOIID(raw: "old"))
+        try await b.delete(IOIID(raw: "other"))
+
+        let fromToday = try await a.myDeletedEntries(fromDay: today)
+        XCTAssertEqual(fromToday.map(\.raw), ["a", "z"])
+        let allMine = try await a.myDeletedEntries(fromDay: 0)
+        XCTAssertEqual(allMine.map(\.raw), ["a", "old", "z"])
+        let theirs = try await b.myDeletedEntries(fromDay: 0)
+        XCTAssertEqual(theirs.map(\.raw), ["other"])
+    }
+
+    func testReplayingAPostAfterUnpostLeavesItPrivate() async throws {
+        let world = World()
+        let (a, _) = try await world.user("ana")
+        let (b, _) = try await world.signIn("ana@example.com")
+        let entry = ioi("a1", approached: true, posted: false)
+        try await a.upsert(entry)
+        let first = try await a.post(entry.id, operation: "first")
+        XCTAssertTrue(first)
+        try await b.unpost(entry.id)
+        let replay = try await a.post(entry.id, operation: "first")
+        XCTAssertFalse(replay)
+        let mine = try await a.myEntries(fromDay: 0)
+        XCTAssertEqual(mine, [entry])
+        let second = try await a.post(entry.id, operation: "second")
+        XCTAssertTrue(second)
+    }
+
+    func testAnswerEditsPreserveServerPostedState() async throws {
+        let world = World()
+        let (backend, _) = try await world.user("ana")
+
+        try await backend.upsert(ioi("posted", posted: true))
+        try await backend.upsert(ioi("posted", approached: true, posted: false), includePosted: false)
+        var entries = try await backend.myEntries(fromDay: 0)
+        XCTAssertEqual(entries.first(where: { $0.id.raw == "posted" })?.posted, true)
+
+        try await backend.upsert(ioi("posted", posted: false))
+        try await backend.upsert(ioi("posted", approached: true, posted: true), includePosted: false)
+        entries = try await backend.myEntries(fromDay: 0)
+        XCTAssertEqual(entries.first(where: { $0.id.raw == "posted" })?.posted, false)
+
+        try await backend.upsert(ioi("new", posted: true), includePosted: false)
+        entries = try await backend.myEntries(fromDay: 0)
+        XCTAssertEqual(entries.first(where: { $0.id.raw == "new" })?.posted, false)
+    }
+
     func testAnAccountAddsThreeHundredEntriesInADayAtMost() async throws {
         let world = World()
         let (a, _) = try await world.user("ana")

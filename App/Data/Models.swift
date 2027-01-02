@@ -150,8 +150,11 @@ struct AccountState: Codable {
     var dirty: Set<IOIID> = []
     var refused: Set<IOIID> = []
     var needsRestore = false
-    /// Posted here, and the server hasn't answered yet. Any other posted entry may have been taken back on another phone.
-    var posting: Set<IOIID>?
+    /// A Post from before operation keys may already have succeeded and been taken back.
+    var retryPost: Set<IOIID>?
+    var postKeys: [IOIID: String]? = [:]
+    var hiding: Set<IOIID>?
+    var pending: Set<IOIID> { dirty.union((postKeys ?? [:]).keys).union(hiding ?? []) }
     /// Days taken back here whose entries from other phones are still to be looked for.
     var unposting: Set<Int>?
     var profile: Profile?
@@ -166,5 +169,22 @@ struct AccountState: Codable {
     var reported: [UserID]?
 
     /// Not `social`: it is saved on its own.
-    enum CodingKeys: String, CodingKey { case entries, dirty, refused, needsRestore, posting, unposting, profile, adult, sentInvite, evening, reported }
+    enum CodingKeys: String, CodingKey {
+        case entries, dirty, refused, needsRestore, postKeys, hiding, unposting, profile, adult, sentInvite, evening, reported
+        case retryPost = "posting"
+    }
+
+    mutating func upgradePosts() {
+        guard postKeys == nil else { return }
+        // Earlier still, an answer on a posted entry and a queued Post looked identical.
+        let candidates = retryPost ?? dirty
+        retryPost = Set(entries.filter { !$0.deleted && $0.posted && candidates.contains($0.id) }.map(\.id))
+        postKeys = [:]
+    }
+
+    mutating func queuePost(_ id: IOIID, operation: String) {
+        postKeys?[id] = operation
+        retryPost?.remove(id)
+        hiding?.remove(id)
+    }
 }

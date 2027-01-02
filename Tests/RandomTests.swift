@@ -108,6 +108,60 @@ final class RandomTests: XCTestCase {
         }
     }
 
+    func testDeletionReplyAfterTheSessionChangesIsIgnored() async throws {
+        let world = World()
+        let life = Life(world)
+        let line = Line(world.session, life)
+        let model = AppModel(backend: line, disk: life, coder: testCoder(), device: life)
+        await model.start()
+        try await model.sendCode(email: "alice@example.com", creating: true)
+        try await model.verify(email: "alice@example.com", code: FakeServer.code)
+        try await model.createProfile(name: "alice", birthDate: "2000-01-01", systemBand: nil)
+        guard case .logged(let entry) = model.log() else { return XCTFail("log") }
+        await model.upload()
+        try await world.session.delete(entry.id)
+        line.late = "myDeletedEntries"
+        line.meanwhile = { await world.session.signOut() }
+        await model.refresh()
+        XCTAssertNil(line.late)
+        XCTAssertEqual(model.entries.first?.id, entry.id)
+        XCTAssertTrue(model.sync.waiting.isEmpty)
+    }
+
+    func testAgeHoldDuringTheLastSessionCheckKeepsTheAnswerQueued() async throws {
+        let world = World()
+        let life = Life(world)
+        let line = Line(world.session, life)
+        let model = AppModel(backend: line, disk: life, coder: testCoder(), device: life)
+        await model.start()
+        try await model.sendCode(email: "alice@example.com", creating: true)
+        try await model.verify(email: "alice@example.com", code: FakeServer.code)
+        try await model.createProfile(name: "alice", birthDate: "2000-01-01", systemBand: nil)
+        guard case .logged(let entry) = model.log() else { return XCTFail("log") }
+        await model.postDay(model.today)
+        await model.upload()
+
+        var checks = 0
+        line.duringCurrentUser = {
+            checks += 1
+            if checks == 2 {
+                line.duringCurrentUser = nil
+                await model.systemAnswered(.under14)
+            }
+        }
+        XCTAssertTrue(model.answer(entry.id, approached: .yes))
+        await model.upload()
+        XCTAssertTrue(model.isAgeHeld)
+        XCTAssertEqual(model.sync.waiting, [entry.id])
+        let held = try await world.session.myEntries(fromDay: 0)
+        XCTAssertEqual(held.first?.approached, false)
+
+        await model.systemAnswered(.adult)
+        await model.upload()
+        let sent = try await world.session.myEntries(fromDay: 0)
+        XCTAssertEqual(sent.first?.approached, true)
+    }
+
     func testRandomDays() async throws {
         for seed in 1...40 {
             print("RandomTests seed \(seed)")
@@ -374,7 +428,12 @@ private final class Line: Backend {
         return try answer.get()
     }
 
-    func currentUser() async -> UserID? { life.dead ? nil : await session.currentUser() }
+    var duringCurrentUser: (() async -> Void)?
+    func currentUser() async -> UserID? {
+        let user = life.dead ? nil : await session.currentUser()
+        await duringCurrentUser?()
+        return user
+    }
     func sendCode(email: String, creating: Bool) async throws {
         try await call("sendCode") { try await session.sendCode(email: email, creating: creating) }
     }
@@ -395,13 +454,24 @@ private final class Line: Backend {
         try await call("reportAgeBand") { try await session.reportAgeBand(band) }
     }
     func upsert(_ entry: SharedIOI) async throws {
+        _ = try await upsert(entry, includePosted: true)
+    }
+    func upsert(_ entry: SharedIOI, includePosted: Bool) async throws -> Bool {
         let user = await session.currentUser()
-        try await call("upsert", String(reflecting: entry)) {
-            try await session.upsert(entry)
+        return try await call("upsert", String(reflecting: entry)) {
+            let posted = try await session.upsert(entry, includePosted: includePosted)
             if let user { uploaded(user, entry.id, true) }
+            return posted
         }
     }
+    func post(_ id: IOIID, operation: String) async throws -> Bool {
+        try await call("post", id.raw) { try await session.post(id, operation: operation) }
+    }
+    func unpost(_ id: IOIID) async throws { try await call("unpost", id.raw) { try await session.unpost(id) } }
     func delete(_ id: IOIID) async throws { try await call("delete", id.raw) { try await session.delete(id) } }
+    func myDeletedEntries(fromDay: Int) async throws -> [IOIID] {
+        try await call("myDeletedEntries") { try await session.myDeletedEntries(fromDay: fromDay) }
+    }
     func myEntries(fromDay: Int) async throws -> [SharedIOI] {
         try await call("myEntries") { try await session.myEntries(fromDay: fromDay) }
     }
