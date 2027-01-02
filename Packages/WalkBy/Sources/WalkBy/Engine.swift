@@ -52,8 +52,9 @@ public struct Engine {
     var links: [Link] = []  // oldest first
     /// The latest press. Kept after it ends, so a check still in flight knows whom it was bound to.
     var press: Press?
-    /// The phone we confirmed a match to last, which may not have heard: its press would say yes again.
-    var confirmed: (tag: Data, at: Date)?
+    /// The phones we confirmed a match to, which may not have heard: their press would say yes again. Each is
+    /// forgotten once that press must be over, so only about a minute's matches are ever in here.
+    var confirmed: [(tag: Data, at: Date)] = []
     var tag = Data()
     private var tagAt = Date.distantPast
     /// What the current `handle` call will return.
@@ -123,6 +124,9 @@ public struct Engine {
             self.unsaid = nil
             if !pressMatched { effects.append(.pressEnded) }
         }
+        let span = checkSpan
+        // abs: the clock may have been moved back since.
+        confirmed.removeAll { abs(now.timeIntervalSince($0.at)) >= span }
         let count = saved.matches.count, life = tuning.matchLife
         // abs: one dated a day ahead was made with the clock set wrong, and would otherwise be kept until then.
         saved.matches.removeAll { abs(now.timeIntervalSince($0.at)) >= life }

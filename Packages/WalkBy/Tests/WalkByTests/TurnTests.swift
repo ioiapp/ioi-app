@@ -216,6 +216,51 @@ func aPressThatMatchedUnheardIsNotMatchedAgain(isCut: Bool) throws {
     #expect(sim.shown(0).count == 1 && sim.shown(1).isEmpty)
 }
 
+/// Phone 0 matches phone 2, which never hears it, and then phone 1, whose last message took 4 seconds.
+@Test func aLateMatchDoesNotLetAnotherPressMatchTwice() throws {
+    func encounter(pressingAgain: Bool) throws -> Sim {
+        let sim = try Sim(3)
+        sim.connect(1, 0)
+        sim.connect(2, 0)
+        sim.run(3)
+        sim.press(0)
+        sim.run(58)
+        sim.press(1)
+        // Both links check at once, a packet each in turn: this is the last one from phone 1.
+        let late = sim.trace.count + 8
+        sim.tamper = { number, data in number == late ? [] : [data] }
+        sim.run(1)
+        guard case .send(let link, let opening)? = sim.effects[1].last else {
+            Issue.record("phone 1 sent no opening")
+            return sim
+        }
+        sim.run(1)
+        sim.press(0)  // its first press has just ended
+        sim.run(2)
+        sim.press(2)
+        let confirmation = sim.trace.count + 5
+        sim.tamper = { number, data in number == confirmation ? nil : [data] }
+        sim.run(1)
+        #expect(sim.shown(0).count == 1 && sim.shown(1).isEmpty && sim.shown(2).isEmpty)
+        sim.send(0, .received(LinkID(id: link.id, isCentral: false), opening))
+        sim.run(57)
+        #expect(sim.shown(0).count == 2 && sim.shown(1) == Array(sim.shown(0).suffix(1)))
+        #expect(sim.engines[0].pressUntil == nil && sim.engines[2].pressUntil != nil)
+        if pressingAgain { sim.press(0) }
+        sim.run(4)
+        return sim
+    }
+    let quiet = try encounter(pressingAgain: false)
+    let again = try encounter(pressingAgain: true)
+    #expect(again.shown(0).count == 2 && again.shown(2).isEmpty)
+    // The no looks like any other.
+    #expect(again.trace == quiet.trace)
+    // 65 seconds after that match a new press on phone 2 is a new yes.
+    again.press(2)
+    again.run(5)
+    #expect(again.shown(0).count == 3 && again.shown(2) == Array(again.shown(0).suffix(1)))
+}
+
 /// A link is silent after 25 seconds without a check, and a matched one must not look like that.
 @Test func checksGoOnSoonAfterAMatch() throws {
     let sim = try Sim()

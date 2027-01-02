@@ -200,7 +200,7 @@ extension Engine {
         let canRetry = (press?.unconfirmed ?? 0) < 2
         // Their press from our last match is still live if they never heard our confirmation. Until it can't be,
         // a new press of ours must not match it again.
-        let isSpent = confirmed.map { $0.tag == channel.peerTag && abs(now.timeIntervalSince($0.at)) < checkSpan } ?? false
+        let isSpent = confirmed.contains { $0.tag == channel.peerTag }
         let say = yes && canRetry && !isSpent
         return (say ? press : nil, secret, try Wire.x25519(secret, say ? channel.yesBase : decoy), newHalf())
     }
@@ -269,7 +269,7 @@ extension Engine {
             links[i].match = LinkMatch(press: yes, z: mine, half: round.half, peerHalfHash: peerHalfHash)
             // This side has seen everything, so it is sure. The central waits to hear that.
             try send(Wire.Kind.confirm, round.half, on: i)
-            confirmed = (links[i].channel!.peerTag, now)
+            confirmed.append((tag: links[i].channel!.peerTag, at: now))
             store(Wire.sign(mine, central: peerHalf, peripheral: round.half), press: yes, at: now)
 
         case (Wire.Kind.confirm, 32) where isCentral:
